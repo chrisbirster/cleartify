@@ -1,5 +1,13 @@
 # Cleartify
 
+## Agency pilot · Cleartify Leads
+
+Check whether Gravity Forms inquiries reached the expected HubSpot owner. The opt-in business module has a private dashboard and a daily Clear briefing. Run `npm ci` and `npm run demo:leads` for an isolated demo with synthetic inquiries.
+
+[Open the M0–M5 guide and dashboard preview](docs/business/README.md) · [Agency interview kit](docs/business/discovery.md)
+
+## Clear personal assistant
+
 **Text Clear. It'll figure it out.**
 
 Cleartify is a text-first personal assistant. The product should feel less like software you manage and more like a capable friend already in your contacts.

@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npm run test:social-demo && tsc -b && vite build",
+    "demo:leads": "npm run build && go run ./cmd/leads-demo",
+    "test:leads": "node --experimental-strip-types --test src/routes/leads/report.test.mjs",
+    "build": "npm run test:social-demo && npm run test:leads && tsc -b && vite build",
     "preview": "vite preview",
     "test:social-demo": "node --test src/routes/SocialPreview.test.mjs"
   },

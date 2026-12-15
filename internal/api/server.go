@@ -30,6 +30,7 @@ import (
 var referralCodePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
 
 type Options struct {
+	Leads http.Handler
  AgentTransportEnabled bool
  AgentWorker *interop.AuthenticatedWorker
  DBAbuseEnabled bool
@@ -196,6 +197,9 @@ func New(options Options) http.Handler {
 	}
 
 	mux := http.NewServeMux()
+	if options.Leads != nil {
+		mux.Handle("/api/leads/", options.Leads)
+	}
  if options.AgentTransportEnabled && options.AgentWorker!=nil && options.AgentOwnershipEnabled {
   mux.HandleFunc("POST /api/me/agents/{id}/messages",s.submitLocalAgentMessage)
   mux.HandleFunc("POST /api/admin/agents/local-worker/tick",s.tickLocalAgentWorker)
