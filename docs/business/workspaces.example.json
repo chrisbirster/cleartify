@@ -1,0 +1,22 @@
+[
+  {
+    "organization": "north-agency",
+    "id": "roofing",
+    "name": "Roofing team",
+    "apps": ["Forms", "Leads", "Clear"],
+    "members": [
+      {"role": "operator", "key_env": "LEADS_ROOF_OPERATOR"},
+      {"role": "viewer", "key_env": "LEADS_ROOF_VIEWER"}
+    ],
+    "forms": [
+      {
+        "site": "roofing.example",
+        "form_id": "12",
+        "expected_owner": "1042",
+        "key_env": "LEADS_ROOF_SITE"
+      }
+    ],
+    "hubspot_token_env": "LEADS_ROOF_HUBSPOT",
+    "ollama_model": ""
+  }
+]

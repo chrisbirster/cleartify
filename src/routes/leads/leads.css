@@ -1,0 +1,154 @@
+.ll {
+  --ink: #182f2c;
+  --muted: #586d68;
+  --line: #dce3dc;
+  --teal: #075d53;
+  --paper: #f8f8f3;
+  --mint: #b8efda;
+  color: var(--ink);
+  background: var(--paper);
+  min-height: 100dvh;
+  font: 14px/1.5 Inter, "Helvetica Neue", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ll :is(h1, h2, p, ul) { margin: 0 }
+.ll h1 { font: 500 clamp(38px, 5vw, 50px)/1.12 Georgia, serif; letter-spacing: -.045em }
+.ll h2 { font-size: 20px; letter-spacing: -.035em }
+.ll code { font: 13px/1.6 ui-monospace, monospace }
+.ll svg { flex-shrink: 0 }
+.ll button, .ll summary { cursor: pointer }
+.ll input, .ll select { font: inherit; color: inherit; background: white; border: solid 1px #cdd7d1; border-radius: 8px; padding: 0 12px; height: 40px; min-width: 0 }
+.ll button { background: transparent; color: inherit; border: 0; padding: 0; display: inline-flex; justify-content: center; align-items: center; font-weight: 600; gap: 8px }
+.ll button:disabled, .ll input:disabled { opacity: .5; cursor: default }
+.ll :focus-visible { outline: 3px solid #289f8c; outline-offset: 2px; z-index: 1 }
+.ll summary { list-style: none }
+.ll summary::-webkit-details-marker { display: none }
+.ll details[open] > summary > svg { transform: rotate(90deg) }
+.ll .ll-button { border-radius: 8px; padding: 0 16px; background: var(--teal); color: white; min-height: 40px; font-size: 14px }
+.ll .ll-button:enabled:hover { background: #03473f }
+.ll-wrap { width: min(1120px, 92%); margin-inline: auto }
+.ll-bar { background: white; border-bottom: 1px solid var(--line) }
+.ll-bar > div { display: flex; min-height: 70px; align-items: center; gap: 14px }
+.ll-brand { display: flex; gap: 9px; align-items: center; font-size: 22px; font-weight: 750; letter-spacing: -.06em }
+.ll-brand svg { color: var(--teal) }
+.ll-org { margin-left: 10px; border-left: 1px solid var(--line); padding-left: 22px; font-weight: 600 }
+.ll-org span { margin: 0 6px; color: #97a69f }
+.ll-demo { border-radius: 5px; background: #f9eac8; padding: 2px 8px; font-size: 12px; font-weight: 650; color: #815711 }
+.ll-role { margin-left: auto; text-transform: capitalize; color: var(--muted); font-size: 13px }
+.ll .ll-signout { gap: 6px; min-width: max-content; min-height: 40px; font-size: 13px }
+.ll-signout svg { width: 16px }
+.ll-signout:hover { color: var(--teal); text-decoration: underline }
+.ll .ll-label { display: flex; gap: 8px; align-items: center; letter-spacing: .11em; text-transform: uppercase; font-size: 11px; font-weight: 700; color: var(--teal) }
+.ll-entry { display: grid; place-items: center; min-height: calc(100dvh - 71px); padding: 40px 18px 9vh }
+.ll-entry form { width: min(444px, 100%); min-width: 0; padding: clamp(24px, 5vw, 42px); border: solid 1px var(--line); border-radius: 16px; border-top: 5px solid var(--teal); background: white; box-shadow: 0 16px 36px rgba(25, 63, 52, .05) }
+.ll-entry h1 { margin: 18px 0 12px }
+.ll-entry p { color: var(--muted); font-size: 16px }
+.ll-entry label { display: block; font-weight: 650; margin: 30px 0 6px }
+.ll-entry input, .ll-entry .ll-button { width: 100%; height: 46px; font-size: 16px }
+.ll-entry .ll-button { margin: 16px 0 }
+.ll-entry small { display: block; text-align: center; font-size: 13px; color: var(--muted) }
+.ll .ll-error { margin: 12px 0; background: #ffefea; border-radius: 8px; color: #8f3421; padding: 12px 16px; font-size: 14px }
+.ll-body { padding-block: 38px 70px }
+.ll-head, .ll-controls, .ll-date, .ll-tools { display: flex; align-items: center; gap: 12px }
+.ll-head { justify-content: space-between; margin-bottom: 26px }
+.ll-head h1 { margin-top: 4px }
+.ll-date { border: solid 1px #cdd7d1; border-radius: 8px; background: white; gap: 4px }
+.ll-date input { background: transparent; border: 0; padding: 0; cursor: pointer; height: 36px; width: 131px }
+.ll-date small { color: var(--muted); font-size: 11px }
+.ll-date button { width: 34px; height: 38px; border-radius: 8px }
+.ll-date button:enabled:hover { background: var(--paper) }
+.ll-kpis { background: white; display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: 12px }
+.ll-kpis button { flex-direction: column; align-items: start; padding: 19px clamp(16px, 2.6vw, 30px); gap: 6px; border-radius: 11px }
+.ll-kpis button:hover { background: #f0f8f4 }
+.ll-kpis button[aria-pressed=true] { background: #ebf6ef; box-shadow: inset 0 0 0 1.5px #438879 }
+.ll-kpis span { display: flex; align-items: center; gap: 8px; font-weight: 550; color: var(--muted) }
+.ll-kpis strong { letter-spacing: -.055em; font-size: 35px; line-height: 1.15; font-weight: 600 }
+.ll [data-state=all] { --tone: var(--teal) }
+.ll [data-state=verified] { --tone: #08705b; --fill: #e0f6ed }
+.ll [data-state=pending] { --tone: #425e87; --fill: #ebf1fa }
+.ll [data-state=review], .ll [data-state=unassigned], .ll [data-state=ambiguous] { --tone: #935b08; --fill: #fff2d6 }
+.ll [data-state=misrouted], .ll [data-state=missing] { --tone: #a0422b; --fill: #fdebe6 }
+.ll [data-state=unavailable] { --tone: #56506e; --fill: #efecf6 }
+.ll-kpis svg { color: var(--tone) }
+.ll-brief { display: grid; grid-template-columns: auto 1fr; gap: 10px 35px; align-items: start; background: #103f38; color: #f6fffb; border-radius: 12px; margin: 18px 0 32px; padding: 23px 28px }
+.ll-brief .ll-label { color: var(--mint); margin-top: 4px }
+.ll-brief > div > p:first-child { font-weight: 600; font-size: 17px; letter-spacing: -.015em }
+.ll-brief ul { color: #d9eee7; padding-left: 17px; margin-top: 6px }
+.ll-brief li + li { margin-top: 4px }
+.ll-brief li::marker { color: var(--mint) }
+.ll-brief .ll-ai { margin-top: 8px }
+.ll-archive summary { display: flex; align-items: center; gap: 6px; margin-top: 13px; font-weight: 550; color: var(--mint); font-size: 13px }
+.ll-archive summary:hover { text-decoration: underline }
+.ll-archive summary svg { width: 15px }
+.ll-archive[open] summary { border-bottom: 1px solid #3f6863; padding-bottom: 12px; margin-bottom: 12px }
+.ll-tools { margin-bottom: 15px }
+.ll-tools h2 { margin-right: auto }
+.ll-tools small { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 9px; letter-spacing: normal }
+.ll-search { position: relative; color: var(--muted) }
+.ll-search svg { position: absolute; top: 11px; left: 11px; pointer-events: none }
+.ll-search input { padding-left: 36px; width: 225px; color: var(--ink) }
+.ll-tools select { cursor: pointer }
+.ll .ll-note { color: var(--muted); margin-bottom: 12px }
+.ll-list { border: 1px solid var(--line); border-radius: 12px; background: white }
+.ll-grid { display: grid; grid-template-columns: 1fr 2.6fr 1.3fr 1.35fr 1.55fr 18px; padding: 15px 22px; gap: 16px; align-items: center }
+.ll .ll-columns { display: grid; font-size: 10.5px; color: var(--muted); padding-block: 12px; border-radius: 12px 12px 0 0; background: #eff2ed }
+.ll-row { border-top: 1px solid var(--line) }
+.ll-row:last-child { border-radius: 0 0 12px 12px }
+.ll-row summary { border-radius: inherit }
+.ll-row summary:hover, .ll-row[open] { background: #f3f9f6 }
+.ll-site { font-weight: 600 }
+.ll-site small { font-weight: 400; color: var(--muted); font-size: 12px; margin-left: 4px }
+.ll-row time, .ll-row code, .ll-owner, .ll-row summary > svg { color: var(--muted) }
+.ll-badge { display: inline-flex; align-items: center; gap: 6px; justify-self: start; color: var(--tone); background: var(--fill); border-radius: 6px; padding: 4px 8px; font-size: 12px; line-height: 1.3; font-weight: 600 }
+.ll-badge::before { content: ''; display: inline-block; border-radius: 50%; width: 6px; height: 6px; background: currentColor; flex: none }
+.ll-detail { display: flex; justify-content: space-between; gap: 15px; align-items: center; padding: 4px 22px 22px }
+.ll-detail p { color: var(--muted); margin: 5px 0; font-size: 13px }
+.ll-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 15px; margin-top: 16px; color: var(--muted); font-size: 12px }
+.ll-empty { color: var(--muted); padding: 50px 16px; text-align: center }
+@media (max-width: 860px) {
+  .ll-grid { grid-template-columns: .9fr 2fr 1fr 1.6fr 18px; gap: 10px; padding-inline: 15px }
+  .ll-owner, .ll-columns span:nth-child(4) { display: none }
+  .ll-brief { grid-template-columns: 1fr; padding: 20px }
+  .ll-kpis button { padding: 16px }
+}
+@media (max-width: 720px) {
+  .ll-bar > div { flex-wrap: wrap; gap: 8px; padding-block: 10px }
+  .ll-org { flex-basis: 100%; order: 1; margin: 0; border: none; padding: 0; font-size: 13px }
+  .ll-role { font-size: 12px }
+  .ll-signout svg { display: none }
+  .ll-body { padding-top: 25px }
+  .ll-head { flex-direction: column; align-items: stretch; gap: 18px; margin-bottom: 18px }
+  .ll-controls { justify-content: space-between; gap: 6px }
+  .ll-date { flex: 1; justify-content: space-between }
+  .ll-date input { font-size: 14px }
+  .ll-controls .ll-button { padding-inline: 11px }
+  .ll-kpis { grid-template-columns: repeat(2, 1fr) }
+  .ll-kpis strong { font-size: 29px }
+  .ll-kpis span { font-size: 13px; gap: 6px }
+  .ll-brief { margin: 13px 0 26px }
+  .ll-tools { flex-wrap: wrap; gap: 8px }
+  .ll-tools h2 { flex-basis: 100% }
+  .ll-search { flex: 1; min-width: 0 }
+  .ll-search input { width: 100%; padding-right: 4px }
+  .ll-tools select { max-width: 45%; padding-inline: 8px }
+  .ll .ll-columns { display: none }
+  .ll-grid { grid-template-columns: minmax(0,1fr) minmax(0, auto) 16px; gap: 4px 10px; padding: 15px }
+  .ll-row:nth-child(2) { border-top: none; border-top-left-radius: 12px; border-top-right-radius: 12px }
+  .ll-site { grid-row: 1; grid-column: 1 }
+  .ll-badge { grid-row: 1; grid-column: 2; justify-self: end; max-width: 125px }
+  .ll-row time { grid-row: 2; grid-column: 1; font-size: 12px }
+  .ll-row time::after { content: ' UTC' }
+  .ll-row summary code { font-size: 12px; grid-row: 2; grid-column: 2; justify-self: end }
+  .ll-row summary > svg { grid-row: 1 / 3; grid-column: 3 }
+  .ll-detail { padding: 0 15px 15px; flex-direction: column; align-items: stretch }
+}
+@media (max-width: 410px) {
+  .ll-controls .ll-button svg { display: none }
+  .ll-date { gap: 0 }
+  .ll-date button { width: 28px }
+  .ll-role { display: none }
+  .ll-signout { margin-left: auto }
+  .ll-kpis button { padding: 14px 10px }
+  .ll-controls .ll-button { font-size: 13px; padding-inline: 7px }
+}

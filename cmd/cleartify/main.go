@@ -25,6 +25,7 @@ import (
 	"github.com/chrisbirster/cleartify/internal/database"
 	"github.com/chrisbirster/cleartify/internal/followups"
 	"github.com/chrisbirster/cleartify/internal/interop"
+	"github.com/chrisbirster/cleartify/internal/leads"
 	"github.com/chrisbirster/cleartify/internal/marketplace"
 	"github.com/chrisbirster/cleartify/internal/notifications"
 	"github.com/chrisbirster/cleartify/internal/operations"
@@ -187,7 +188,26 @@ func main() {
 		}
 		trustedProxyNetworks = networks
 	}
+	var leadsHandler http.Handler
+	if path := os.Getenv("LEADS_CONFIG_FILE"); path != "" {
+		file, err := os.Open(path)
+		if err != nil {
+			slog.Error("cannot read LEADS_CONFIG_FILE")
+			os.Exit(1)
+		}
+		monitor, err := leads.New(ctx, db, file, os.Getenv)
+		file.Close()
+		if err != nil {
+			slog.Error("invalid leads configuration", "error", err)
+			os.Exit(1)
+		}
+		leadsHandler = monitor.Handler()
+		stopped := make(chan struct{})
+		go func() { defer close(stopped); monitor.Run(ctx) }()
+		defer func() { stop(); <-stopped }()
+	}
 	handler := api.New(api.Options{
+		Leads:                    leadsHandler,
 		ClearConversationEnabled: cfg.ClearConversationEnabled && cfg.ClearSessionsEnabled,
 		Followups:                followupService,
 		AgentTransportEnabled:    transportEnabled, AgentWorker: localWorker,
