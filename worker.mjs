@@ -38,7 +38,9 @@ async function route(req, env) {
   const url = new URL(req.url)
   const p = url.pathname
   const root = new URL(env.ORIGIN)
-  if (url.hostname === 'www.cleartify.com' && req.method === 'GET')
+  const alternateHost = url.hostname === 'www.' + root.hostname
+  const plainHttp = url.hostname === root.hostname && url.protocol === 'http:' && root.protocol === 'https:'
+  if ((alternateHost || plainHttp) && (req.method === 'GET' || req.method === 'HEAD'))
     return Response.redirect(root.origin + p + url.search, 308)
   if (!p.startsWith('/api/')) {
     if (!['GET', 'HEAD'].includes(req.method)) return error(405, 'Method not allowed.')

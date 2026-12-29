@@ -157,6 +157,21 @@ test('magic link to draft, publication, anonymous submission, private responses 
   assert.equal((await call(responses, { cookie: owner })).status, 401)
 })
 
+test('HTTP and www links open on the secure root and only that origin accepts data', async (t) => {
+  const { call, mail } = fixture(t)
+  for (const host of ['http://cleartify.com', 'https://www.cleartify.com', 'http://www.cleartify.com']) {
+    for (const method of ['GET', 'HEAD']) {
+      const response = await call(host + '/f/quote?source=site', { method })
+      assert.equal(response.status, 308)
+      assert.equal(response.headers.get('Location'), ORIGIN + '/f/quote?source=site')
+    }
+    const result = await call(host + '/api/auth/request', { body: { email: 'owner@example.org' } })
+    assert.equal(result.status, 403)
+  }
+  assert.equal(mail.length, 0)
+  assert.equal((await call('/')).status, 200)
+})
+
 test('security headers, readiness, and schema checks', async (t) => {
   const { db, call } = fixture(t)
   for (const path of ['/', '/signin', '/api/health', '/api/forms']) {
