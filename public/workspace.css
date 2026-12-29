@@ -1,0 +1,122 @@
+.authpage {
+  min-height: 100dvh;
+  background: #f6f8fc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 32px;
+  padding: 45px 18px;
+}
+.login {
+  width: min(100%, 445px);
+  padding: clamp(22px, 4vw, 38px);
+  border-radius: 22px;
+  box-shadow: 0 10px 36px #243f9808;
+  overflow-wrap: anywhere;
+}
+.login h1 {
+  letter-spacing: -0.054em;
+  line-height: 1.12;
+  margin-top: 20px;
+  font-size: 1.95rem;
+}
+.login p,
+.welcome p {
+  font-size: 1rem;
+  line-height: 1.55;
+  color: var(--text);
+  margin: 14px 0 22px;
+}
+.login .loginhint {
+  font-size: 0.9rem;
+  margin-bottom: 18px;
+}
+.login form {
+  margin: 24px 0 16px;
+}
+.block {
+  width: 100%;
+}
+.login [role='alert'] {
+  color: #a03824;
+  font-size: 0.92rem;
+}
+.login [role='alert']:empty {
+  display: none;
+}
+.login .field input {
+  height: 48px;
+}
+.login button:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+.demo-tag,
+.sidebtn .demo-tag {
+  color: #4b5f91;
+  background: #eff2fb;
+  padding: 3px 8px;
+  font-size: 0.765rem;
+  border-radius: 6px;
+  margin-left: auto;
+}
+.topbar .demo-tag {
+  margin-left: 5px;
+}
+#user {
+  overflow-wrap: anywhere;
+  max-width: 240px;
+}
+.welcome {
+  margin-top: 22px;
+  min-height: 320px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-direction: column;
+  text-align: center;
+  padding: 40px 15px;
+}
+.welcome .miniart {
+  position: static;
+  width: 90px;
+  margin: 0 auto 20px;
+  transform: rotate(-5deg) !important;
+  z-index: 0;
+}
+.welcome h2 {
+  font-size: 1.6rem;
+  letter-spacing: -0.06em;
+}
+.welcome p {
+  max-width: 430px;
+}
+.reviewrow .status {
+  margin-left: auto;
+}
+.unpublished {
+  background: #eef1f7;
+  color: #4d5b72;
+}
+.rowtext b,
+.formcard h2 {
+  word-break: break-word;
+}
+.formcard .fmeta {
+  flex-wrap: wrap;
+}
+.results .choice {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 430px) {
+  .topbar .demo-tag {
+    display: none;
+  }
+  .login h1 {
+    font-size: 1.7rem;
+  }
+  .workspace .brand {
+    font-size: 1.44rem;
+  }
+}

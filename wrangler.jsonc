@@ -1,0 +1,18 @@
+{
+  "name": "cleartify",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-20",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "cleartify-forms",
+      "database_id": "1a0d5279-db31-40e1-84a9-98b80dbac9d7",
+    },
+  ],
+  "vars": { "ORIGIN": "https://cleartify.com", "SENDER": "login@cleartify.com" },
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["login@cleartify.com"] }],
+  "triggers": { "crons": ["37 * * * *"] },
+}
