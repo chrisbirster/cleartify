@@ -86,6 +86,7 @@ function fixture(t) {
         ? JSON.stringify({
             customer: 'cus_untrusted',
             price: 'price_untrusted',
+            configuration: 'bpc_untrusted',
             return_url: 'https://example.org',
           })
         : undefined,
@@ -165,7 +166,42 @@ test('checkout is retry-safe, customer-bound, fixed-price and isolated from othe
   assert.equal((await call('/portal', other)).status, 404)
   assert.equal((await call('/portal')).status, 200)
   assert.equal(calls.at(-1).body.get('customer'), 'cus_owner')
+  assert.equal(calls.at(-1).body.has('configuration'), false)
   assert.equal((await (await call()).json()).pro, false)
+})
+
+test('the billing portal uses only the server-selected Stripe configuration', async (t) => {
+  const { env, call, calls } = fixture(t)
+  env.STRIPE_PORTAL_CONFIGURATION_ID = 'bpc_Cleartify123'
+  await call('/checkout')
+  const plan = await (await call()).json()
+  assert.equal(plan.portal, true)
+  assert.equal(JSON.stringify(plan).includes(env.STRIPE_PORTAL_CONFIGURATION_ID), false)
+  assert.equal((await call('/portal')).status, 200)
+  const request = calls.at(-1)
+  assert.equal(request.path, '/v1/billing_portal/sessions')
+  assert.equal(request.body.get('configuration'), env.STRIPE_PORTAL_CONFIGURATION_ID)
+  assert.equal(request.body.get('customer'), 'cus_owner')
+  assert.equal(request.body.get('return_url'), env.ORIGIN + '/#billing')
+})
+
+test('invalid portal settings prevent default fallback while preserving paid access', async (t) => {
+  const { env, owner, call, calls, active, subscriptions, event } = fixture(t)
+  env.STRIPE_PORTAL_CONFIGURATION_ID = 'invalid'
+  assert.equal((await call('/checkout')).status, 200)
+  subscriptions.push(active)
+  assert.equal((await event('evt_paid')).status, 200)
+  const before = calls.length
+  for (const id of [null, '', 'bpc_', 'price_example', 'bpc_bad/extra', ' bpc_id', ['bpc_id']]) {
+    env.STRIPE_PORTAL_CONFIGURATION_ID = id
+    const plan = await (await call()).json()
+    assert.equal(plan.configured, true)
+    assert.equal(plan.portal, false)
+    assert.equal(plan.pro, true)
+    assert.equal(await isPro(env, owner.id), true)
+    assert.equal((await call('/portal')).status, 503)
+  }
+  assert.equal(calls.length, before)
 })
 
 test('signed events reconcile current state, ignore replay, and cannot restore canceled access', async (t) => {

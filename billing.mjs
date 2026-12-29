@@ -5,6 +5,8 @@ const json = (value, status = 200) =>
   Response.json(value, { status, headers: { 'Cache-Control': 'private, no-store' } })
 const fail = (error, status = 503) => json({ error }, status)
 const unavailable = () => fail('Billing is unavailable. Please try again later.')
+// Only an omitted configuration may use the Stripe account's default portal.
+const validPortal = (id) => id === undefined || (typeof id === 'string' && /^bpc_[A-Za-z0-9]+$/.test(id))
 const check = (ok) => {
   if (!ok) throw new Error('Billing provider mismatch')
 }
@@ -263,7 +265,7 @@ export async function billingApi(request, env, user) {
         currency: 'usd',
         interval: 'month',
         pro: entitled(cfg, row),
-        portal: Boolean(row?.customer_id),
+        portal: Boolean(row?.customer_id) && validPortal(env.STRIPE_PORTAL_CONFIGURATION_ID),
         status: row?.status || 'free',
         cancelAtPeriodEnd: Boolean(row?.cancel_at_end),
         currentPeriodEnd: row?.period_end ?? null,
@@ -279,10 +281,13 @@ export async function billingApi(request, env, user) {
     if (hook) return await webhook(request, env, cfg, stripe)
     if (pathname === '/api/billing/checkout') return await checkout(env.DB, stripe, cfg, user)
     if (pathname === '/api/billing/portal') {
+      const configuration = env.STRIPE_PORTAL_CONFIGURATION_ID
+      if (!validPortal(configuration)) return unavailable()
       const row = await lookup(env.DB, cfg, user.id)
       if (!row) return fail('No billing account found.', 404)
       const session = await stripe.billingPortal.sessions.create({
         customer: row.customer_id,
+        ...(configuration === undefined ? {} : { configuration }),
         return_url: cfg.returnUrl,
       })
       return redirect(session, 'billing.stripe.com', cfg)
