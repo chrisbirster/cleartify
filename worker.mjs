@@ -52,9 +52,9 @@ async function route(req, env, ctx) {
   }
   if (p === '/api/health' && req.method === 'GET') {
     const { n } = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('auth_users','auth_sessions','auth_links','auth_throttles','request_limits','cf_forms','cf_submissions','cf_form_alerts','cf_billing','cf_billing_events')",
+      "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('auth_users','auth_sessions','auth_links','auth_throttles','request_limits','cf_forms','cf_submissions','cf_form_alerts','cf_billing','cf_billing_events','sso_domains','sso_identities','sso_sessions','sso_flows')",
     ).first()
-    return Response.json({ ready: n === 10 }, { status: n === 10 ? 200 : 503 })
+    return Response.json({ ready: n === 14 }, { status: n === 14 ? 200 : 503 })
   }
   if (!['GET', 'PUT', 'POST'].includes(req.method)) return error(405, 'Method not allowed.')
   // Only the explicitly configured origin may use the production database.

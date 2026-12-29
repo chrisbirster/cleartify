@@ -21,7 +21,11 @@ Open http://127.0.0.1:8787/ or /demo. The local email binding does not deliver p
 - The `DB` binding uses the dedicated `cleartify-forms` D1 database. Apply `npm run db:remote` once for an empty environment. The initial schema uses additive `IF NOT EXISTS` statements. Keep later migrations separate.
 - The production custom domain is `cleartify.com`, managed in Workers & Pages. The Worker redirects HTTP links to `https://cleartify.com`, keeping the path and query string. Account operations and submissions require the canonical origin. Only the root domain is connected.
 - Verify the sending domain in Cloudflare Email Service and enable sending to the intended recipients. The `EMAIL` binding sends only from `login@cleartify.com`. Keep credentials in Cloudflare. Production links must never be pasted into issues, logs, or chat.
-- `GET /api/health` checks for the ten required tables. It does not confirm delivery. Test sign-in with an approved mailbox, confirm the link and check that a second use fails. Publish a disposable form, submit in a separate browser profile, then unpublish and verify the response remains private.
+- `GET /api/health` checks for the fourteen required tables. It does not confirm delivery. Test sign-in with an approved mailbox, confirm the link and check that a second use fails. Publish a disposable form, submit in a separate browser profile, then unpublish and verify the response remains private.
+
+## Enterprise single sign-on
+
+[Company sign-in](https://cleartify.com/signin) supports WorkOS SSO with SAML 2.0 and OpenID Connect. Enrollment is per exact email domain. Existing users sign in by email and select **Account → Link company sign-in** to keep their workspace. New SSO users receive individual workspaces. After everyone has linked, an operator can require SSO for the company. See [setup, testing and recovery](docs/enterprise-sso.md) before activating a domain. The core app and email sign-in work without WorkOS credentials for unenrolled domains.
 
 ## Data and limits
 
@@ -47,7 +51,7 @@ After publication, **Embed** provides a standalone HTML iframe or a WordPress sh
 
 ## Database updates
 
-For an existing Forms v1 database, apply `migrations/alerts.sql` and `migrations/billing.sql` to the correct D1 instance before deploying. These additive definitions are included in `schema.sql` for fresh installations. Backing out the new Worker does not require dropping any tables.
+For an existing Forms v1 database, apply `migrations/alerts.sql`, `migrations/billing.sql` and `migrations/sso.sql` to the correct D1 instance before deploying. These additive definitions are included in `schema.sql` for fresh installations. Backing out the new Worker does not require dropping any tables.
 
 ## Stripe subscriptions
 

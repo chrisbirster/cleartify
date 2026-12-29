@@ -37,7 +37,18 @@ let me = null,
 const isDemo = location.pathname.replace(/\/$/, '') === '/demo'
 const emailLogin = /^\/signin\/?$/.test(location.pathname)
 const publicPath = location.pathname.match(/^\/(?:f|embed)\/([\w-]{1,64})\/?$/)
+const ssoMessages = {
+  failed: 'Company sign-in failed. Try again or contact your IT team.',
+  cancelled: 'Company sign-in was cancelled. You can try again.',
+  expired: 'Company sign-in expired. Start again in this browser.',
+  mismatch: 'Your company account didn’t match. Use the same work email here and at your company.',
+  unavailable: 'Company sign-in is temporarily unavailable. Please try again later.',
+  link: 'Sign in with an email link first. Then open Account and choose “Link company sign-in”.',
+}
+const ssoResult = emailLogin ? new URLSearchParams(location.search).get('sso') : null
+const ssoNote = Object.hasOwn(ssoMessages, ssoResult) ? ssoMessages[ssoResult] : ''
 let token = emailLogin ? new URLSearchParams(location.hash.slice(1)).get('token') : ''
+let pendingDestination = ''
 if (emailLogin) history.replaceState(null, '', '/signin')
 async function api(path, opts = {}) {
   const response = await fetch(path, {
@@ -60,7 +71,7 @@ async function api(path, opts = {}) {
       closeModal()
       signin('Your session ended. Sign in again to continue.')
     }
-    throw new Error(json.error || 'Please try again.')
+    throw Object.assign(new Error(json.error || 'Please try again.'), { status: response.status })
   }
   return json
 }
@@ -76,33 +87,39 @@ function go(route) {
   }
   location.hash = route
 }
-function signin(note = '') {
+function signin(note = '', preferSSO = false) {
+  document.title = 'Sign in | Cleartify'
   const verify = Boolean(token)
+  const choices = [
+    ['email', 'Email me a sign-in link'],
+    ['sso', ic('building', 18) + 'Continue with SSO'],
+  ]
+  if (preferSSO) choices.reverse()
   const body = verify
     ? `<p>Continue only if you requested this link. This will sign you in on this device.</p>
  <form id="confirmLogin"><button class="btn primary block">Confirm sign-in</button></form>`
-    : `<p>Enter your email for a secure sign-in link. New here? Your first sign-in creates your workspace.</p>
- <form id="requestLogin"><label class="field">Email address<input name="email" type="email" placeholder="you@company.com" autocomplete="email" required maxlength="254"></label>
- <button class="btn primary block">Email me a sign-in link</button></form>`
+    : `<p>Get a secure email link or use your work email for company single sign-on (SSO).</p>
+ <form id="requestLogin"><label class="field">Email address<input name="email" type="email" placeholder="you@company.com" autocomplete="email" required maxlength="254" aria-describedby="loginError"></label>
+ ${choices.map(([value, label], i) => `<button type="submit" value="${value}" class="btn block ${i ? 'light' : 'primary'}">${label}</button>`).join('')}</form>`
   $('#app').innerHTML = `<main class="authpage">${logo}<section class="panel login">${boxIcon('Forms')}
  <h1>${verify ? 'Open your workspace' : 'Sign in to Cleartify'}</h1>
  ${body}<p role="alert" id="loginError">${esc(note)}</p>
- <p class="loginhint">Links expire in 15 minutes and work once.</p>
+ <p class="loginhint">Email links expire in 15 minutes and work once.</p>
  ${verify ? a('restart', 'Request a new link', 'textbtn') : a('demo:dashboard', 'Explore the demo', 'textbtn')}</section></main>`
+}
+function loginDestination() {
+  if (pendingDestination) return pendingDestination
+  const key = starterId()
+  if (page === 'edit' && key) return startFrom(key)
+  if (['forms', 'billing', 'templates'].includes(page)) return page
+  if (/^#responses\/[\w-]{1,64}$/.test(location.hash)) return location.hash.slice(1)
+  return 'dashboard'
 }
 // A magic link may open in another tab. Keep only an allowlisted destination
 // on this device for the lifetime of the link. Never store an address or token.
 function rememberDestination() {
   try {
-    const key = starterId()
-    const route =
-      page === 'edit' && key
-        ? startFrom(key)
-        : ['forms', 'billing', 'templates'].includes(page)
-          ? page
-          : /^#responses\/[\w-]{1,64}$/.test(location.hash)
-            ? location.hash.slice(1)
-            : 'dashboard'
+    const route = loginDestination()
     localStorage.setItem('cleartify.destination', JSON.stringify({ route, until: Date.now() + 900000 }))
   } catch {}
 }
@@ -121,21 +138,51 @@ function afterSignIn() {
   } catch {}
   return 'dashboard'
 }
+async function startSSO(email, btn, link = false) {
+  btn.textContent = 'Opening company sign-in…'
+  const body = { email, returnTo: loginDestination() }
+  if (link) body.link = true
+  const { url } = await api('/api/auth/sso/start', { method: 'POST', body }).catch((err) => {
+    if (err.status === 404)
+      throw new Error(
+        'SSO isn’t set up for this email. Try an email link or ask your IT team about access.',
+      )
+    if (err.status === 503) throw new Error(ssoMessages.unavailable)
+    throw err
+  })
+  if (!btn.isConnected) return
+  let target
+  try {
+    target = new URL(url)
+  } catch {
+    throw new Error(ssoMessages.failed)
+  }
+  if (
+    target.origin !== 'https://api.workos.com' ||
+    target.pathname !== '/sso/authorize' ||
+    target.username ||
+    target.password ||
+    target.hash
+  )
+    throw new Error(ssoMessages.failed)
+  location.assign(target.href)
+}
 async function login(e) {
   const form = e.target
   if (!['requestLogin', 'confirmLogin'].includes(form.id)) return
   e.preventDefault()
-  const btn = form.querySelector('button')
+  const btn = e.submitter || form.querySelector('button')
   if (btn.disabled) return
   const verify = form.id === 'confirmLogin',
-    label = btn.textContent
+    label = btn.innerHTML
   const address = verify ? null : form.elements.email.value.trim()
   const msg = $('#loginError')
-  btn.disabled = true
+  for (const el of form.elements) el.disabled = true
   btn.textContent = verify ? 'Signing in…' : 'Sending…'
   msg.textContent = ''
   try {
-    await api(verify ? '/api/auth/verify' : '/api/auth/request', {
+    if (btn.value === 'sso') return await startSSO(address, btn)
+    const result = await api(verify ? '/api/auth/verify' : '/api/auth/request', {
       method: 'POST',
       body: verify ? { token } : { email: address },
     })
@@ -145,15 +192,25 @@ async function login(e) {
       location.replace('/#' + afterSignIn())
       return
     }
+    if (result.ssoRequired) return await startSSO(address, btn)
     rememberDestination()
     $('.login').innerHTML = `<span class="tiny Forms">${ic('check')}</span><h1>Check your inbox</h1>
   <p>We sent a sign-in link to <b>${esc(address)}</b>. Open it within 15 minutes and select Confirm sign-in.</p>
   <p class="loginhint">If it’s missing, check your spam folder. Wait a minute before requesting another link.</p>
   ${a('restart', 'Try again or change email', 'textbtn')}`
   } catch (err) {
+    if (!form.isConnected) return
+    if (verify && err.status === 403 && err.message === 'Your organization requires SSO.') {
+      token = ''
+      pendingDestination = afterSignIn()
+      signin(err.message, true)
+      $('#requestLogin input').focus()
+      return
+    }
     msg.textContent = err.message
-    btn.disabled = false
-    btn.textContent = label
+    for (const el of form.elements) el.disabled = false
+    btn.innerHTML = label
+    form.elements.email?.focus()
   }
 }
 const stamp = (iso) =>
@@ -245,6 +302,19 @@ function matches(q) {
       .join('') || '<p>No matching forms.</p>'
   )
 }
+function account(note = '') {
+  const sso = me.sso
+  const company = sso
+    ? `<section class="company-login"><h3>${ic('building')}${esc(sso.name)}</h3>
+    <p>${sso.required ? 'SSO required' : 'SSO optional'} · ${sso.authenticated ? 'Signed in with SSO' : sso.linked ? 'Company sign-in linked' : 'Signed in by email'}</p>
+    ${sso.linked || sso.authenticated ? '' : a('linkSSO', 'Link company sign-in', 'btn primary')}</section>`
+    : ''
+  modal(
+    'Your account',
+    `<p>Signed in as <b>${esc(me.email)}</b></p><p>Only this account can manage your forms and see submitted answers.</p>
+    ${company}<p role="alert" id="linkError">${esc(note)}</p>${a('logout', 'Sign out', 'btn light')}`,
+  )
+}
 async function action(code, el) {
   const [k, s] = code.split(':')
   if (k === 'menu') {
@@ -283,11 +353,24 @@ async function action(code, el) {
       location.replace('/')
       return
     case 'settings':
-      modal(
-        'Your account',
-        `<p>Signed in as <b>${esc(me.email)}</b></p><p>Only this account can manage your forms and see submitted answers.</p>${a('logout', 'Sign out', 'btn light')}`,
-      )
+      return account()
+    case 'linkSSO': {
+      const msg = $('#linkError')
+      if (editorDirty()) {
+        msg.textContent = 'Save your form before continuing to company sign-in.'
+        return
+      }
+      msg.textContent = ''
+      el.disabled = true
+      try {
+        await startSSO(me.email, el, true)
+      } catch (err) {
+        msg.textContent = err.message
+        el.disabled = false
+        el.textContent = 'Link company sign-in'
+      }
       return
+    }
     case 'search':
       modal(
         'Find a form',
@@ -381,8 +464,8 @@ async function render() {
         `<div class="st-site"><header><div class="wrap st-nav">${logo}${a('signin', 'Sign in', 'btn light')}</div></header><main class="content">${starterGallery()}</main></div>`
       return
     }
-    if (!me) return signin()
-    if (emailLogin) return go('dashboard')
+    if (!me) return signin(ssoNote, Boolean(ssoNote && ssoResult !== 'link'))
+    if (emailLogin && !ssoNote) return go('dashboard')
     document.title = page === 'dashboard' ? 'Dashboard | Cleartify' : 'Cleartify Forms'
     $('#app').innerHTML = shell()
     if (page === 'edit' || page === 'billing') {
@@ -424,6 +507,7 @@ async function render() {
             primary('go:templates', 'New form'),
           ) + (list.length ? formRows(list) : emptyState())
         : dashboard()
+    if (ssoNote) account(ssoNote)
   } catch (err) {
     if (serial !== version) return
     $('#app').innerHTML =

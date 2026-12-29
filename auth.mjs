@@ -1,99 +1,32 @@
+import {
+  COOKIE,
+  COOKIE_FLAGS,
+  tokenPattern,
+  now,
+  random,
+  digest,
+  reply,
+  normalizeEmail,
+  payload,
+  sessionToken,
+  ACCOUNT_BY_SESSION,
+  account,
+  currentUser,
+} from './session.mjs'
+import { startSso, finishSso } from './sso.mjs'
+export { currentUser }
+
 // The worker enforces the request Origin and per-IP limits before dispatching here.
 const LINK_SECONDS = 15 * 60
 const SESSION_SECONDS = 7 * 24 * 3600
-const COOKIE = '__Host-cleartify'
-const COOKIE_FLAGS = '; Path=/; Secure; HttpOnly; SameSite=Lax'
-const MAX_BODY = 4096
-const tokenPattern = /^[a-f0-9]{64}$/
-const now = () => Math.floor(Date.now() / 1000)
-const hex = (bytes) => Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('')
-const random = () => hex(crypto.getRandomValues(new Uint8Array(32)))
-
-async function digest(value) {
-  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))))
-}
-
-function reply(data, status = 200, extra = {}) {
-  return Response.json(data, {
-    status,
-    headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', ...extra },
-  })
-}
-
-function normalizeEmail(value) {
-  if (typeof value !== 'string' || /[\x00-\x1f\x7f]/.test(value)) return null
-  const email = value.trim().toLowerCase()
-  const [local, domain, extra] = email.split('@')
-  if (!local || !domain || extra !== undefined || email.length > 254 || local.length > 64) return null
-  if (
-    !/^[a-z0-9!#$%&'*+/=?^_`{|}~.-]+$/.test(local) ||
-    local.startsWith('.') ||
-    local.endsWith('.') ||
-    local.includes('..')
-  )
-    return null
-  if (
-    !domain.includes('.') ||
-    domain.split('.').some((s) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s))
-  )
-    return null
-  return email
-}
-
-async function payload(request) {
-  if (
-    request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json' ||
-    Number(request.headers.get('Content-Length')) > MAX_BODY ||
-    !request.body
-  )
-    return null
-  const reader = request.body.getReader()
-  const decoder = new TextDecoder('utf-8', { fatal: true })
-  let bytes = 0
-  let text = ''
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      bytes += value.byteLength
-      if (bytes > MAX_BODY) {
-        await reader.cancel()
-        return null
-      }
-      text += decoder.decode(value, { stream: true })
-    }
-    return JSON.parse(text + decoder.decode())
-  } catch {
-    return null
-  } finally {
-    reader.releaseLock()
-  }
-}
-
-function sessionToken(request) {
-  const cookies = (request.headers.get('Cookie') || '').split(';').map((s) => s.trim())
-  const entries = cookies.filter((s) => s.startsWith(COOKIE + '='))
-  if (entries.length !== 1) return null
-  const token = entries[0].slice(COOKIE.length + 1)
-  return tokenPattern.test(token) ? token : null
-}
-
-const ACCOUNT_BY_SESSION = `
-  SELECT u.id, u.email FROM auth_sessions s
-  JOIN auth_users u ON u.id = s.user_id
-  WHERE s.digest = ? AND s.expires_at > ?`
-
-export async function currentUser(request, env) {
-  const session = sessionToken(request)
-  if (!session) return null
-  return env.DB.prepare(ACCOUNT_BY_SESSION)
-    .bind(await digest(session), now())
-    .first()
-}
 
 async function requestLink(request, env, send) {
   const email = normalizeEmail((await payload(request))?.email)
   if (!email) return reply({ error: 'Enter a valid email address.' }, 400)
+  const domain = await env.DB.prepare('SELECT required FROM sso_domains WHERE domain=?')
+    .bind(email.split('@')[1])
+    .first()
+  if (domain?.required) return reply({ ssoRequired: true })
   // The configured origin, never a Host or redirect supplied by the requester.
   const origin = new URL(env.ORIGIN)
   if (
@@ -148,6 +81,8 @@ async function verify(request, env) {
   const [linkHash, sessionHash] = await Promise.all([digest(token), digest(session)])
   const at = now()
   const db = env.DB
+  const requiresSso = `EXISTS (SELECT 1 FROM sso_domains d
+    WHERE d.domain=lower(substr(l.email,instr(l.email,'@')+1)) AND d.required=1)`
   // D1 batches are transactions. Only an unexpired link can insert a session.
   // A successful exchange consumes every outstanding link for that address.
   const results = await db.batch([
@@ -155,7 +90,7 @@ async function verify(request, env) {
       .prepare(
         `
       INSERT INTO auth_users(id,email,created_at)
-      SELECT ?,email,? FROM auth_links WHERE digest=? AND expires_at>?
+      SELECT ?,l.email,? FROM auth_links l WHERE l.digest=? AND l.expires_at>? AND NOT ${requiresSso}
       ON CONFLICT(email) DO NOTHING
     `,
       )
@@ -165,7 +100,7 @@ async function verify(request, env) {
         `
       INSERT INTO auth_sessions(digest,user_id,expires_at)
       SELECT ?,u.id,? FROM auth_links l JOIN auth_users u ON u.email=l.email
-      WHERE l.digest=? AND l.expires_at>?
+      WHERE l.digest=? AND l.expires_at>? AND NOT ${requiresSso}
     `,
       )
       .bind(sessionHash, at + SESSION_SECONDS, linkHash, at),
@@ -180,8 +115,12 @@ async function verify(request, env) {
       )
       .bind(sessionHash),
     db.prepare(ACCOUNT_BY_SESSION).bind(sessionHash, at),
+    db
+      .prepare(`SELECT 1 FROM auth_links l WHERE l.digest=? AND l.expires_at>? AND ${requiresSso}`)
+      .bind(linkHash, at),
   ])
-  const user = results[3].results[0]
+  if (results[4].results.length) return reply({ error: 'Your organization requires SSO.' }, 403)
+  const user = account(results[3].results[0])
   if (!user) return invalid()
   return reply({ user }, 200, {
     'Set-Cookie': COOKIE + '=' + session + COOKIE_FLAGS + '; Max-Age=' + SESSION_SECONDS,
@@ -203,14 +142,25 @@ export async function authApi(request, env, send) {
   try {
     if (path === '/api/auth/me' && method === 'GET')
       return reply({ user: await currentUser(request, env) })
+    if (path === '/api/auth/sso/callback' && method === 'GET') return await finishSso(request, env)
     if (method === 'POST') {
+      if (path === '/api/auth/sso/start') return await startSso(request, env)
       if (path === '/api/auth/request') return await requestLink(request, env, send)
       if (path === '/api/auth/verify') return await verify(request, env)
       if (path === '/api/auth/logout') return await logout(request, env)
     }
-    if (['/api/auth/verify', '/api/auth/request', '/api/auth/logout', '/api/auth/me'].includes(path)) {
+    if (
+      [
+        '/api/auth/verify',
+        '/api/auth/request',
+        '/api/auth/logout',
+        '/api/auth/me',
+        '/api/auth/sso/start',
+        '/api/auth/sso/callback',
+      ].includes(path)
+    ) {
       return reply({ error: 'Method not allowed.' }, 405, {
-        Allow: path.endsWith('/me') ? 'GET' : 'POST',
+        Allow: path.endsWith('/me') || path.endsWith('/callback') ? 'GET' : 'POST',
       })
     }
     return reply({ error: 'Unknown sign-in endpoint.' }, 404)
@@ -224,6 +174,7 @@ export async function cleanupAuth(env) {
   const at = now()
   return env.DB.batch(
     [
+      ['sso_flows', 'expires_at'],
       ['auth_links', 'expires_at'],
       ['auth_sessions', 'expires_at'],
       ['auth_throttles', 'window_end'],
