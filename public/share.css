@@ -1,0 +1,84 @@
+.cf-embedded body {
+  background: transparent;
+  min-width: 0;
+}
+.cf-embedded .fe-public {
+  padding: 4px;
+  min-height: 0;
+  background: transparent;
+}
+.cf-embedded .fe-public .fe-live {
+  max-width: none;
+}
+.cf-embedded .fe-mark {
+  margin-block: 14px;
+}
+.cf-share {
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: var(--text);
+}
+.cf-share .cf-title {
+  margin: -12px 0 16px;
+  overflow-wrap: anywhere;
+}
+.cf-methods {
+  display: flex;
+  padding: 4px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  margin: 12px 0 16px;
+}
+.cf-methods button {
+  flex: 1;
+  border-radius: 8px;
+  padding: 9px 3px;
+  font-size: 0.89rem;
+  font-weight: 700;
+}
+.cf-methods button[aria-pressed='true'] {
+  background: white;
+  color: var(--blue);
+  box-shadow: 0 1px 6px #18235620;
+}
+.cf-share ol {
+  padding-inline-start: 20px;
+  margin: 0;
+}
+.cf-share li + li {
+  margin-top: 8px;
+}
+.cf-share li::marker,
+.cf-share a {
+  font-weight: 700;
+  color: var(--blue);
+}
+.cf-share a:hover {
+  text-decoration: underline;
+}
+.cf-share textarea {
+  resize: vertical;
+  background: var(--soft);
+  font:
+    0.84rem/1.5 ui-monospace,
+    monospace;
+  width: 100%;
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-top: 16px;
+  display: block;
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
+}
+.cf-share .cf-copy-note {
+  min-height: 21px;
+  margin-top: 6px;
+  color: var(--blue);
+  font-size: 0.86rem;
+}
+.cf-share .dialogbuttons {
+  margin-top: 8px;
+  justify-content: space-between;
+}

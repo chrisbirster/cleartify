@@ -57,15 +57,15 @@ const connectors = () =>
 function landing() {
   return `<header class="mast"><div class="wrap nav">${logo}
 <nav><div class="dd">${a('menu:products', 'Products ' + ic('down', 16), 'navlink', 'aria-expanded="false"')}<div class="popup" id="products" hidden>${appMenu()}</div></div>
-${a('work', 'How it works', 'navlink')}${a('integrations', 'Integrations', 'navlink')}${a('pricing', 'Pricing', 'navlink')}</nav>
+${a('go:templates', 'Templates', 'navlink')}${a('work', 'How it works', 'navlink')}${a('integrations', 'Integrations', 'navlink')}${a('pricing', 'Pricing', 'navlink')}</nav>
 <div class="auth">${a('signin', 'Sign in', 'navlink')}${a('start', 'Get started free', 'btn primary')}${a('menu:mobile', ic('menu', 24), 'mob plain', 'aria-label="Open menu" aria-expanded="false"')}</div>
-<div id="mobile" class="popup" hidden>${appMenu()}<hr>${a('work', 'How it works', 'choice')}${a('integrations', 'Integrations', 'choice')}${a('pricing', 'Pricing', 'choice')}${a('signin', 'Sign in', 'choice')}</div></div></header>
+<div id="mobile" class="popup" hidden>${appMenu()}<hr>${a('go:templates', 'Templates', 'choice')}${a('work', 'How it works', 'choice')}${a('integrations', 'Integrations', 'choice')}${a('pricing', 'Pricing', 'choice')}${a('signin', 'Sign in', 'choice')}</div></div></header>
 <main><section class="wrap hero"><div class="hero-text">
 <h1>From first click<br><span>to follow-up.<svg class="swish" viewBox="0 0 400 24" preserveAspectRatio="none" aria-hidden="true"><path d="M2 19Q175 -9 388 10Q409 12 395 16Q211 5 5 23Q-1 23 2 19" fill="#ffca3a"/></svg></span></h1>
-<p>Build a form, share it, and collect responses in one place. Explore how Leads and Forge will help your team follow up.</p>
+<p>Build a form, embed it in WordPress, and get an email when someone responds. Start with a template or create your own.</p>
 <div class="ctas">${a('start', 'Get started free', 'btn primary')}${a('demo:dashboard', ic('play', 22) + 'Explore demo', 'btn light')}</div>
 </div><div class="art">${machine()}</div></section>
-<section id="partners" class="wrap"><div class="partner-bar"><h2>Planned integrations</h2><div class="partners">${connectors()}</div></div></section>
+<section id="partners" class="wrap"><div class="partner-bar"><h2>Integrations & roadmap</h2><div class="partners">${connectors()}</div></div></section>
 <section class="walk" id="workflow"><div class="wrap"><h2>Three apps. One workflow.</h2><div class="tabs">${apps.map((x, i) => a('tour:' + i, ic(x) + x, 'tab ' + x)).join('')}</div><div id="step"></div></div></section>
 </main><footer class="wrap">${logo}<div>${a('pricing', 'Pricing', 'navlink')}${a('signin', 'Sign in', 'navlink')}</div></footer>`
 }
@@ -109,7 +109,7 @@ const countText = (n, s, t = s + 's') => n + ' ' + (n === 1 ? s : t)
 const ranges = () =>
   `<label class="range">${ic('cal', 17)}<select aria-label="Activity period" id="days">${[7, 14, 30].map((n) => `<option value="${n}" ${n === days ? 'selected' : ''}>Last ${n} days</option>`).join('')}</select>${ic('down', 14)}</label>`
 const descriptions = [
-  'Receive quote requests from a WordPress site using Gravity Forms.',
+  'Collect responses directly from your WordPress site with a Cleartify form.',
   'Check the owner of a contact in HubSpot and flag missing assignments.',
   'Match a quote request to a Salesforce Lead or Contact and check the owner.',
   'Notify a team channel when a new inquiry needs attention.',

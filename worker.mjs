@@ -1,4 +1,6 @@
 import { authApi, currentUser, cleanupAuth } from './auth.mjs'
+import { sendAlerts } from './alerts.mjs'
+import { billingApi } from './billing.mjs'
 import { formsApi } from './forms.mjs'
 
 const error = (status, message) => Response.json({ error: message }, { status })
@@ -34,29 +36,32 @@ export async function deliver(env, to, url) {
   if (!result?.messageId) throw new Error('Email delivery unavailable')
 }
 
-async function route(req, env) {
+async function route(req, env, ctx) {
   const url = new URL(req.url)
   const p = url.pathname
   const root = new URL(env.ORIGIN)
   const alternateHost = url.hostname === 'www.' + root.hostname
-  const plainHttp = url.hostname === root.hostname && url.protocol === 'http:' && root.protocol === 'https:'
+  const plainHttp =
+    url.hostname === root.hostname && url.protocol === 'http:' && root.protocol === 'https:'
   if ((alternateHost || plainHttp) && (req.method === 'GET' || req.method === 'HEAD'))
     return Response.redirect(root.origin + p + url.search, 308)
   if (!p.startsWith('/api/')) {
     if (!['GET', 'HEAD'].includes(req.method)) return error(405, 'Method not allowed.')
-    if (/^\/(?:signin|demo|f\/[\w-]{1,64})\/?$/.test(p)) url.pathname = '/'
+    if (/^\/(?:signin|demo|(?:f|embed)\/[\w-]{1,64})\/?$/.test(p)) url.pathname = '/'
     return env.ASSETS.fetch(new Request(url, req))
   }
   if (p === '/api/health' && req.method === 'GET') {
     const { n } = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('auth_users','auth_sessions','auth_links','auth_throttles','request_limits','cf_forms','cf_submissions')",
+      "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('auth_users','auth_sessions','auth_links','auth_throttles','request_limits','cf_forms','cf_submissions','cf_form_alerts','cf_billing','cf_billing_events')",
     ).first()
-    return Response.json({ ready: n === 7 }, { status: n === 7 ? 200 : 503 })
+    return Response.json({ ready: n === 10 }, { status: n === 10 ? 200 : 503 })
   }
   if (!['GET', 'PUT', 'POST'].includes(req.method)) return error(405, 'Method not allowed.')
   // Only the explicitly configured origin may use the production database.
   if (url.origin !== root.origin)
     return error(403, 'Open Cleartify on ' + root.hostname + ' to use your account.')
+  // The signed Stripe endpoint uses the raw body and no browser session.
+  if (p === '/api/billing/webhook') return billingApi(req, env, null)
   if (req.method !== 'GET') {
     if (req.headers.get('Origin') !== root.origin)
       return error(403, 'Please reopen the page and try again.')
@@ -86,6 +91,7 @@ async function route(req, env) {
       return deliver(env, email, link)
     })
   const user = p.startsWith('/api/public/') ? null : await currentUser(req, env)
+  if (p === '/api/billing' || p.startsWith('/api/billing/')) return billingApi(req, env, user)
   if (p === '/api/activity' && req.method === 'GET') {
     if (!user) return error(401, 'Please sign in.')
     const { results } = await env.DB.prepare(
@@ -97,13 +103,16 @@ async function route(req, env) {
       .all()
     return Response.json({ days: results })
   }
-  return formsApi(req, env, user)
+  return formsApi(req, env, user, (id) => {
+    // A mail outage cannot turn a stored submission into a failed request.
+    ctx?.waitUntil(sendAlerts(env, allowed, id).catch(() => console.warn('Alerts pending retry')))
+  })
 }
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     let response
     try {
-      response = await route(request, env)
+      response = await route(request, env, ctx)
     } catch {
       response = error(503, 'This service is temporarily unavailable. Please try again.')
     }
@@ -111,9 +120,16 @@ export default {
     headers.set('X-Content-Type-Options', 'nosniff')
     headers.set('Referrer-Policy', 'no-referrer')
     headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+    const target = new URL(request.url)
+    const embed =
+      target.origin === new URL(env.ORIGIN).origin &&
+      /^\/embed\/[\w-]{1,64}\/?$/.test(target.pathname) &&
+      response.ok &&
+      headers.get('Content-Type')?.includes('text/html')
     headers.set(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors " +
+        (embed ? 'https: http:' : "'none'"),
     )
     if (
       new URL(request.url).pathname.startsWith('/api/') ||
@@ -123,7 +139,11 @@ export default {
     return new Response(response.body, { status: response.status, headers })
   },
   async scheduled(_event, env) {
+    if (_event.cron === '*/5 * * * *') return sendAlerts(env, allowed)
     await cleanupAuth(env)
+    await env.DB.prepare('DELETE FROM cf_billing_events WHERE processed_at<?')
+      .bind(Math.floor(Date.now() / 1000) - 90 * 86400)
+      .run()
     await env.DB.prepare('DELETE FROM request_limits WHERE reset_at<=?')
       .bind(Math.floor(Date.now() / 1000))
       .run()

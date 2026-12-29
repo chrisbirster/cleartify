@@ -14,5 +14,5 @@
   ],
   "vars": { "ORIGIN": "https://cleartify.com", "SENDER": "login@cleartify.com" },
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["login@cleartify.com"] }],
-  "triggers": { "crons": ["37 * * * *"] },
+  "triggers": { "crons": ["37 * * * *", "*/5 * * * *"] },
 }

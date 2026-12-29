@@ -1,5 +1,7 @@
 // The Worker checks request origin and abuse limits before dispatching here.
 // Form ownership always comes from the verified user, never the request body.
+import { isPro } from './billing.mjs'
+
 const MAX_BYTES = 256 * 1024
 const PAGE = 25
 const ID = /^[a-zA-Z0-9_-]{1,64}$/
@@ -61,15 +63,20 @@ function clean(value, name, limit, required = true) {
   return text
 }
 
-function definition(data) {
+function definition(data, limit) {
+  requireValue(
+    data.notify === undefined || typeof data.notify === 'boolean',
+    'Choose a notification setting.',
+  )
   const title = clean(data.title, 'form title', 100)
   const description = clean(data.description ?? '', 'description', 1000, false)
   requireValue(typeof data.published === 'boolean', 'Choose whether to publish the form.')
   requireValue(
-    Array.isArray(data.fields) && data.fields.length >= 1 && data.fields.length <= 20,
-    'Include between 1 and 20 fields.',
+    Array.isArray(data.fields) && data.fields.length >= 1 && data.fields.length <= limit,
+    'Include between 1 and ' + limit + ' fields.',
   )
   const ids = new Set()
+  const choices = new Map()
   const fields = data.fields.map((f, i) => {
     requireValue(
       record(f) &&
@@ -94,6 +101,16 @@ function definition(data) {
       field.options = f.options.map((v) => clean(v, 'choice', 100))
       requireValue(new Set(field.options).size === field.options.length, 'Each choice must be unique.')
     }
+    // Earlier dropdowns only. This also rules out cycles and self references.
+    if (f.showIf !== undefined) {
+      const rule = f.showIf
+      requireValue(
+        record(rule) && choices.get(rule.fieldId)?.includes(rule.equals),
+        'Choose an option from an earlier dropdown for field ' + (i + 1) + '.',
+      )
+      field.showIf = { fieldId: rule.fieldId, equals: rule.equals }
+    }
+    if (field.options) choices.set(field.id, field.options)
     return field
   })
   return [title, description, JSON.stringify(fields), Number(data.published)]
@@ -109,6 +126,9 @@ function submission(input, fields) {
   )
   const answers = Object.create(null)
   for (const f of fields) {
+    // Resolve dependencies against validated, visible answers only. Never persist
+    // stale browser values or deliberately supplied answers to hidden fields.
+    if (f.showIf && answers[f.showIf.fieldId] !== f.showIf.equals) continue
     const value = clean(
       Object.hasOwn(input, f.id) ? input[f.id] : '',
       f.label,
@@ -132,6 +152,7 @@ function submission(input, fields) {
 }
 
 const FORM_QUERY = `SELECT id, title, description, fields, published, created_at, updated_at,
+  EXISTS (SELECT 1 FROM cf_form_alerts a WHERE a.form_id=f.id) AS notify,
   (SELECT count(*) FROM cf_submissions s WHERE s.form_id = f.id) AS submission_count
   FROM cf_forms f WHERE owner_id = ?`
 function formatForm(row) {
@@ -141,6 +162,7 @@ function formatForm(row) {
     description: row.description,
     fields: JSON.parse(row.fields),
     published: Boolean(row.published),
+    notify: Boolean(row.notify),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     submissionCount: row.submission_count,
@@ -152,12 +174,13 @@ const found = (row) => {
 }
 const unsupported = () => json({ error: 'Method not allowed.' }, 405)
 
-async function publicForm(request, db, id) {
+async function publicForm(request, db, id, onSubmitted) {
   if (!['GET', 'POST'].includes(request.method)) return unsupported()
   const row = found(
     await db
       .prepare(
-        `SELECT id, title, description, fields, version
+        `SELECT id, title, description, fields, version,
+      EXISTS (SELECT 1 FROM cf_form_alerts WHERE form_id=cf_forms.id) AS notify
     FROM cf_forms WHERE id = ? AND published = 1`,
       )
       .bind(id)
@@ -181,6 +204,7 @@ async function publicForm(request, db, id) {
     .bind(crypto.randomUUID(), new Date().toISOString(), answers, id, row.version)
     .run()
   requireValue(result.meta.changes === 1, 'The form changed. Refresh and try again.', 409)
+  if (row.notify && onSubmitted) onSubmitted(id)
   return json({ ok: true })
 }
 
@@ -207,14 +231,15 @@ async function submissions(db, owner, id, cursor) {
   })
 }
 
-async function route(request, db, user) {
+async function route(request, env, user, onSubmitted) {
+  const db = env.DB
   const url = new URL(request.url)
   const path = /^\/api\/(forms|public)(?:\/([a-zA-Z0-9_-]{1,64})(\/submissions)?)?$/.exec(url.pathname)
   if (!path) return json({ error: 'Not found.' }, 404)
   const [, group, id, sub] = path
   if (group === 'public') {
     if (!id || sub) return json({ error: 'Not found.' }, 404)
-    return publicForm(request, db, id)
+    return publicForm(request, db, id, onSubmitted)
   }
   requireValue(user?.id, 'Please sign in.', 401)
   const method = request.method
@@ -239,36 +264,58 @@ async function route(request, db, user) {
     )
   if (method === 'GET') return json({ form: await get(id) })
   if ((!id && method === 'POST') || (id && method === 'PUT')) {
-    const values = definition(await readJson(request))
+    const data = await readJson(request)
+    const existing = id ? await get(id) : null
+    // Keep existing longer forms editable after a plan change.
+    let limit = Math.max(20, existing?.fields.length || 0)
+    if (data.fields?.length > limit && (await isPro(env, owner))) limit = 50
+    const values = definition(data, limit)
     const now = new Date().toISOString()
-    if (id) {
-      const result = await db
-        .prepare(
-          `UPDATE cf_forms SET title = ?, description = ?, fields = ?,
-        published = ?, updated_at = ?, version = version + 1 WHERE owner_id = ? AND id = ?`,
-        )
-        .bind(...values, now, owner, id)
-        .run()
+    const key = id || crypto.randomUUID()
+    const save = id
+      ? db
+          .prepare(
+            `UPDATE cf_forms SET title = ?, description = ?, fields = ?,
+          published = ?, updated_at = ?, version = version + 1 WHERE owner_id = ? AND id = ?`,
+          )
+          .bind(...values, now, owner, key)
+      : db
+          .prepare(
+            `INSERT INTO cf_forms
+          (id, owner_id, title, description, fields, published, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(key, owner, ...values, now, now)
+    if (data.notify !== undefined) {
+      // Initialize to the newest submission when enabled. Saving again must
+      // never advance the watermark or drop pending deliveries.
+      const preference = data.notify
+        ? db
+            .prepare(
+              `INSERT OR IGNORE INTO cf_form_alerts(form_id,seen_seq)
+            SELECT id, COALESCE((SELECT MAX(seq) FROM cf_submissions s WHERE s.form_id=f.id),0)
+            FROM cf_forms f WHERE f.id=? AND owner_id=?`,
+            )
+            .bind(key, owner)
+        : db
+            .prepare(
+              `DELETE FROM cf_form_alerts WHERE form_id=? AND EXISTS
+            (SELECT 1 FROM cf_forms WHERE id=? AND owner_id=?)`,
+            )
+            .bind(key, key, owner)
+      const [result] = await db.batch([save, preference])
       found(result.meta.changes === 1)
-      return json({ form: await get(id) })
+    } else {
+      found((await save.run()).meta.changes === 1)
     }
-    const key = crypto.randomUUID()
-    await db
-      .prepare(
-        `INSERT INTO cf_forms
-      (id, owner_id, title, description, fields, published, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(key, owner, ...values, now, now)
-      .run()
-    return json({ form: await get(key) }, 201)
+    return json({ form: await get(key) }, id ? 200 : 201)
   }
   return unsupported()
 }
 
-export async function formsApi(request, env, user) {
+export async function formsApi(request, env, user, onSubmitted) {
   try {
-    return await route(request, env.DB, user)
+    return await route(request, env, user, onSubmitted)
   } catch (error) {
     if (error instanceof InputError) return json({ error: error.message }, error.status)
     throw error // The Worker owns logging and generic 500 responses.

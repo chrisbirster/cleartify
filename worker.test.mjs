@@ -42,7 +42,8 @@ function fixture(t) {
         const bind = (...args) => ({
           first: () => stmt.get(...args) ?? null,
           run: () => ({ meta: stmt.run(...args) }),
-          all: () => ({ results: stmt.all(...args) }),
+          all: () =>
+            stmt.columns().length ? { results: stmt.all(...args) } : { meta: stmt.run(...args) },
         })
         return { bind, ...bind() }
       },
@@ -70,7 +71,10 @@ function fixture(t) {
       headers,
       body: JSON.stringify(body),
     })
-    return worker.fetch(request, env)
+    const pending = []
+    const response = await worker.fetch(request, env, { waitUntil: (task) => pending.push(task) })
+    await Promise.all(pending)
+    return response
   }
 
   async function signIn(email) {
@@ -233,4 +237,122 @@ test('a mail provider failure returns no login credentials and invalidates the p
   assert.equal(result.headers.get('Set-Cookie'), null)
   assert.doesNotMatch(await result.text(), /token=|offline/)
   assert.equal(db.prepare('SELECT count(*) AS n FROM auth_links').get().n, 0)
+})
+
+test('only canonical public embed documents accept third-party frames', async (t) => {
+  const { call } = fixture(t)
+  for (const path of ['/embed/demo-id', '/embed/demo-id/']) {
+    const res = await call(path)
+    assert.equal(res.status, 200)
+    assert.match(res.headers.get('content-security-policy'), /frame-ancestors https: http:$/)
+  }
+  for (const path of [
+    '/embed/',
+    '/embed/a/b',
+    '/f/test',
+    '/api/public/test',
+    '/signin',
+    '#forms',
+    'https://preview.example.org/embed/test',
+  ]) {
+    assert.match((await call(path)).headers.get('content-security-policy'), /frame-ancestors 'none'/)
+  }
+})
+
+test('notification settings are private and only verified owners receive alerts', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 })
+  const { call, signIn, env, mail, db } = fixture(t)
+  const cookie = await signIn('owner@example.org')
+  const stranger = await signIn('other@example.org')
+  mail.length = 0
+  const create = { ...definition, published: true }
+  const { form } = await (await call('/api/forms', { cookie, body: create })).json()
+  const path = '/api/forms/' + form.id
+  const pub = '/api/public/' + form.id
+  const edit = async (notify, c = cookie) =>
+    call(path, { cookie: c, method: 'PUT', body: { ...create, notify } })
+  const send = async (extra = {}) =>
+    call(pub, { body: { answers: { contact: 'private@example.org' }, ...extra } })
+  const sweep = () => worker.scheduled({ cron: '*/5 * * * *' }, env)
+  assert.equal(form.notify, false)
+  assert.equal((await send({ notify: true })).status, 200)
+  assert.equal((await edit(true, stranger)).status, 404)
+  assert.equal((await edit('other@example.org')).status, 400)
+  assert.equal((await edit(true)).status, 200)
+  assert.equal((await (await call(path, { cookie })).json()).form.notify, true)
+  assert.equal('notify' in (await (await call(pub)).json()).form, false)
+  await sweep()
+  await send({ website: 'spam.invalid' })
+  assert.equal(mail.length, 0)
+  assert.equal((await send({ to: 'other@example.org' })).status, 200)
+  assert.equal(mail.length, 1)
+  assert.equal(mail[0].to, 'owner@example.org')
+  assert.ok(mail[0].text.includes(ORIGIN + '/#responses/' + form.id))
+  assert.doesNotMatch(JSON.stringify(mail), /private@example|other@example|token=/)
+  await send()
+  await edit(true)
+  assert.equal(mail.length, 1)
+  t.mock.timers.tick(61000)
+  await Promise.all([sweep(), sweep()])
+  assert.equal(mail.length, 2)
+  t.mock.timers.tick(61000)
+  const provider = env.EMAIL.send
+  env.EMAIL.send = async () => {
+    throw new Error('offline')
+  }
+  assert.equal((await send()).status, 200)
+  assert.equal(db.prepare('SELECT count(*) n FROM cf_submissions').get().n, 4)
+  env.EMAIL.send = provider
+  t.mock.timers.tick(301000)
+  await sweep()
+  await sweep()
+  assert.equal(mail.length, 3)
+  assert.equal((await edit(false)).status, 200)
+  await send()
+  t.mock.timers.tick(301000)
+  await sweep()
+  assert.equal(mail.length, 3)
+})
+
+test('the Pro field allowance is enforced by the server, with existing forms preserved after downgrade', async (t) => {
+  const { call, signIn, env, db } = fixture(t)
+  const cookie = await signIn('premium@example.com')
+  const plan = await (await call('/api/billing', { cookie })).json()
+  assert.equal(plan.configured, false)
+  assert.equal((await call('/api/billing')).status, 401)
+  assert.equal((await call('/api/billing/checkout', { cookie, body: {} })).status, 503)
+  assert.equal((await call('/api/billing/webhook', { origin: null, body: {} })).status, 503)
+  const build = (n) => ({
+    ...definition,
+    pro: true,
+    fields: Array.from({ length: n }, (_, i) => ({ ...definition.fields[0], id: 'field' + i })),
+  })
+  const create = (n) => call('/api/forms', { cookie, body: build(n) })
+  assert.equal((await create(21)).status, 400)
+  // Placeholders satisfy the local configuration check. These requests never call Stripe.
+  Object.assign(env, {
+    STRIPE_MODE: 'live',
+    STRIPE_PRICE_ID: 'price_example',
+    STRIPE_SECRET_KEY: 'sk_' + 'live_placeholder',
+    STRIPE_WEBHOOK_SECRET: 'whsec_placeholder',
+  })
+  db.prepare(
+    "INSERT INTO cf_billing(mode,owner_id,customer_id,subscription_id,price_id,status,period_end) SELECT 'live',id,'cus_sample','sub_sample','price_example','active',? FROM auth_users WHERE email=?",
+  ).run(Math.floor(Date.now() / 1000) + 3600, 'premium@example.com')
+  assert.equal((await create(51)).status, 400)
+  const response = await create(50)
+  assert.equal(response.status, 201)
+  const { form } = await response.json()
+  db.exec("UPDATE cf_billing SET status='canceled'")
+  assert.equal((await create(21)).status, 400)
+  assert.equal(
+    (
+      await call('/api/forms/' + form.id, {
+        cookie,
+        method: 'PUT',
+        body: { ...build(50), published: true },
+      })
+    ).status,
+    200,
+  )
 })

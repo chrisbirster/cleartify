@@ -183,3 +183,39 @@ test('submission cannot race an edit or unpublish', async (t) => {
   await call('public/' + form.id, 409, { answers }, null)
   assert.equal((await call('forms')).forms[0].submissionCount, 0)
 })
+
+test('conditional branches require visible answers and discard all hidden values, including child branches', async (t) => {
+  const { call } = setup(t)
+  const top = def.fields[3]
+  const child = {
+    ...top,
+    id: 'part',
+    options: ['Side', 'Center'],
+    showIf: { fieldId: top.id, equals: 'Window' },
+  }
+  const grandchild = { ...def.fields[0], showIf: { fieldId: 'part', equals: 'Side' } }
+  const fields = [top, child, grandchild]
+  const { form } = await call('forms', 201, { ...def, fields })
+  assert.deepEqual(form.fields, fields)
+  await call('forms', 400, { ...def, fields: [child, top] })
+  await call('forms', 400, {
+    ...def,
+    fields: [top, { ...child, showIf: { fieldId: 's', equals: 'Unknown' } }],
+  })
+  await call('forms', 400, { ...def, fields: [top, { ...child, showIf: null }] })
+  await call('forms', 400, {
+    ...def,
+    fields: [def.fields[0], { ...child, showIf: { fieldId: 'n', equals: 'Any' } }],
+  })
+  const post = (status, answers) => call('public/' + form.id, status, { answers }, null)
+  await post(400, { s: 'Window' })
+  await post(400, { s: 'Window', part: 'Side' })
+  await post(200, { s: 'Window', part: 'Side', n: 'Right' })
+  await post(200, { s: 'Window', part: 'Center', n: 'Ignored' })
+  await post(200, { s: 'Roof', part: 'Side', n: 'Hidden' })
+  const result = await call('forms/' + form.id + '/submissions')
+  assert.deepEqual(
+    result.submissions.map((x) => x.answers),
+    [{ s: 'Roof' }, { s: 'Window', part: 'Center' }, { s: 'Window', part: 'Side', n: 'Right' }],
+  )
+})

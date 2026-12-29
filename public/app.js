@@ -36,7 +36,7 @@ let me = null,
   collapsed = false
 const isDemo = location.pathname.replace(/\/$/, '') === '/demo'
 const emailLogin = /^\/signin\/?$/.test(location.pathname)
-const publicPath = location.pathname.match(/^\/f\/([\w-]{1,64})\/?$/)
+const publicPath = location.pathname.match(/^\/(?:f|embed)\/([\w-]{1,64})\/?$/)
 let token = emailLogin ? new URLSearchParams(location.hash.slice(1)).get('token') : ''
 if (emailLogin) history.replaceState(null, '', '/signin')
 async function api(path, opts = {}) {
@@ -90,6 +90,37 @@ function signin(note = '') {
  <p class="loginhint">Links expire in 15 minutes and work once.</p>
  ${verify ? a('restart', 'Request a new link', 'textbtn') : a('demo:dashboard', 'Explore the demo', 'textbtn')}</section></main>`
 }
+// A magic link may open in another tab. Keep only an allowlisted destination
+// on this device for the lifetime of the link. Never store an address or token.
+function rememberDestination() {
+  try {
+    const key = starterId()
+    const route =
+      page === 'edit' && key
+        ? startFrom(key)
+        : ['forms', 'billing', 'templates'].includes(page)
+          ? page
+          : /^#responses\/[\w-]{1,64}$/.test(location.hash)
+            ? location.hash.slice(1)
+            : 'dashboard'
+    localStorage.setItem('cleartify.destination', JSON.stringify({ route, until: Date.now() + 900000 }))
+  } catch {}
+}
+function afterSignIn() {
+  try {
+    const data = JSON.parse(localStorage.getItem('cleartify.destination'))
+    localStorage.removeItem('cleartify.destination')
+    if (
+      data &&
+      data.until >= Date.now() &&
+      typeof data.route === 'string' &&
+      (/^(forms|billing|templates|responses\/[\w-]{1,64})$/.test(data.route) ||
+        Object.keys(formStarters).some((key) => data.route === startFrom(key)))
+    )
+      return data.route
+  } catch {}
+  return 'dashboard'
+}
 async function login(e) {
   const form = e.target
   if (!['requestLogin', 'confirmLogin'].includes(form.id)) return
@@ -111,9 +142,10 @@ async function login(e) {
     if (!form.isConnected) return
     if (verify) {
       token = ''
-      location.replace('/#dashboard')
+      location.replace('/#' + afterSignIn())
       return
     }
+    rememberDestination()
     $('.login').innerHTML = `<span class="tiny Forms">${ic('check')}</span><h1>Check your inbox</h1>
   <p>We sent a sign-in link to <b>${esc(address)}</b>. Open it within 15 minutes and select Confirm sign-in.</p>
   <p class="loginhint">If it’s missing, check your spam folder. Wait a minute before requesting another link.</p>
@@ -138,21 +170,25 @@ function item(route, label, ico, on = false) {
 }
 function shell() {
   const section =
-    page === 'dashboard'
-      ? 'Overview'
-      : page === 'responses'
-        ? 'Submissions'
-        : page === 'edit'
-          ? 'Form editor'
-          : 'Forms'
+    page === 'templates'
+      ? 'Templates'
+      : page === 'billing'
+        ? 'Billing'
+        : page === 'dashboard'
+          ? 'Overview'
+          : page === 'responses'
+            ? 'Submissions'
+            : page === 'edit'
+              ? 'Form editor'
+              : 'Forms'
   return `<div class="workspace ${collapsed ? 'collapsed' : ''}"><div class="curtain" data-act="pane"></div>
  <aside><div class="brandrow">${logo}${a('pane', ic('x'), 'plain mob', 'aria-label="Close sidebar"')}</div>
  <div class="client"><div class="selector">${ic('building')}<span>My workspace</span></div></div>
  <div class="sidesection">${item('go:dashboard', 'Overview', 'grid', page === 'dashboard')}</div>
- <div class="sidesection"><h2>Apps</h2>${item('go:forms', 'Forms', 'Forms', page !== 'dashboard')}
+ <div class="sidesection"><h2>Apps</h2>${item('go:forms', 'Forms', 'Forms', ['forms', 'edit', 'responses'].includes(page))}
  ${item('demo:leads', 'Leads <small class="demo-tag">Demo</small>', 'Leads')}
  ${item('demo:forge', 'Forge <small class="demo-tag">Demo</small>', 'Forge')}</div>
- <div class="sidesection"><h2>Workspace</h2>${item('integrations', 'Integrations', 'link')}${item('settings', 'Account', 'gear')}</div>
+ <div class="sidesection"><h2>Workspace</h2>${item('go:templates', 'Templates', 'box', page === 'templates')}${item('integrations', 'Integrations', 'link')}${item('go:billing', 'Billing', 'chart', page === 'billing')}${item('settings', 'Account', 'gear')}</div>
  <div class="bottom">${item('help', 'Forms guide', 'help')}${item('go:home', 'View website', 'globe')}</div></aside>
  <div class="desk"><header class="topbar">${a('pane', ic('pane', 21), 'plain', 'aria-label="Toggle sidebar"')}<b>${section}</b>
  <div class="actions">${a('search', ic('search', 18) + '<span>Search forms</span><kbd>⌘ K</kbd>', 'search', 'aria-label="Search forms"')}
@@ -163,7 +199,7 @@ function status(f) {
   return `<span class="status ${f.published ? '' : 'unpublished'}">${f.published ? 'Published' : 'Draft'}</span>`
 }
 function emptyState() {
-  return `<section class="panel welcome">${miniArt('Forms')}<h2>Create your first form</h2><p>Start with a contact form, choose your questions, then share the link. Responses will appear here.</p>${a('go:edit/new', ic('plus') + 'Create form', 'btn primary')}</section>`
+  return `<section class="panel welcome">${miniArt('Forms')}<h2>Create your first form</h2><p>Start with a contact form or choose a template for your business. Publish to collect responses here.</p><div class="st-actions">${a('go:edit/new', ic('plus') + 'Contact form', 'btn light')}${a('go:templates', 'Browse templates', 'btn primary')}</div></section>`
 }
 function formRows(forms) {
   return `<div class="formgrid">${forms
@@ -185,7 +221,7 @@ function dashboard() {
     heading(
       list.length ? 'Welcome back' : 'Your workspace',
       'Create forms and track incoming submissions.',
-      primary('go:edit/new', 'New form'),
+      primary('go:templates', 'New form'),
     ) +
     `<section class="launchers">${apps.map((x, i) => a(['go:forms', 'demo:leads', 'demo:forge'][i], `<span><b>${x}</b><span>${caps[i]}</span><strong>${i ? 'Try' : 'Open'} ${x}</strong></span>${miniArt(x)}`, 'launch ' + x)).join('')}</section>
  ${
@@ -221,6 +257,10 @@ async function action(code, el) {
   }
   dismiss()
   switch (k) {
+    case 'preview':
+      return viewStarter(s)
+    case 'stripe':
+      return stripeAction(s, el)
     case 'go':
       return go(s)
     case 'demo':
@@ -267,7 +307,7 @@ async function action(code, el) {
     case 'help':
       modal(
         'Getting started with Forms',
-        '<p>Choose New form, customize the questions and save a draft. Publish to get a public link that anyone can use without signing in.</p><p>Open Submissions to review answers. Unpublish to stop accepting responses while keeping your history. Avoid collecting passwords, payment details or sensitive information.</p>' +
+        '<p>Choose a template or start from scratch. Drag questions into place or use the arrow buttons. Add a dropdown to show later questions based on an answer. Test your rules in the preview.</p><p>Turn on email alerts to hear about new responses. Publish to copy the link or embed your form in WordPress.</p><p>Open Submissions to review answers or export a CSV. Unpublish to stop accepting responses while keeping your history. Avoid collecting passwords, payment details or sensitive information.</p>' +
           a('go:forms', 'My forms', 'btn primary'),
       )
       return
@@ -280,17 +320,28 @@ async function action(code, el) {
     case 'pricing':
       modal(
         'Cleartify Forms is free to try',
-        '<p>Build and publish a form and view its submissions. No credit card is required.</p><p>Leads and Forge are demos with sample data. Paid plans are still in development.</p>' +
+        '<p>Use up to 20 fields per form for free. Templates, conditional questions, email alerts, WordPress embeds and CSV exports are included.</p><p>Pro supports up to 50 fields per form. Sign in to check availability under Billing.</p>' +
           a('start', 'Get started free', 'btn primary'),
       )
       return
     case 'integrations':
       modal(
-        'Planned integrations',
-        `<p>Pick a tool to see the planned workflow. Connections are unavailable in this release.</p><div class="directory">${connectors()}</div>`,
+        'Integrations',
+        `<p>Embed a form in WordPress today. Select another tool to see what’s planned.</p><div class="directory">${connectors()}</div>`,
       )
       return
     case 'info':
+      if (s === '0') {
+        modal(
+          'WordPress',
+          '<p>Publish your form and choose Embed. Install the Cleartify Forms plugin and paste the shortcode into a WordPress page. You can also copy an HTML iframe.</p><a class="btn primary st-wp" href="/cleartify-forms.zip" download>Download plugin</a>' +
+            actions(
+              a('go:templates', 'Browse templates', 'textbtn'),
+              a('go:forms', 'My forms', 'textbtn'),
+            ),
+        )
+        return
+      }
       modal(
         marks[s],
         `<div class="integration-detail">${integrationMark(marks[s])}<b>Planned integration</b></div><p>${descriptions[s]}</p>${a('integrations', 'All integrations', 'btn light')}`,
@@ -304,8 +355,8 @@ async function render() {
   window.scrollTo(0, 0)
   if (publicPath) return renderPublicForm(publicPath[1])
   if (emailLogin && token) return signin()
-  const [route, id] = location.hash.slice(1).split('/')
-  page = ['dashboard', 'forms', 'edit', 'responses'].includes(route)
+  const [route, id] = location.hash.slice(1).split('?')[0].split('/')
+  page = ['dashboard', 'forms', 'edit', 'responses', 'templates', 'billing'].includes(route)
     ? route
     : emailLogin
       ? 'dashboard'
@@ -323,16 +374,39 @@ async function render() {
     me = info.user
     list = []
     stats = []
+    currentPlan = null
+    if (page === 'templates' && !me) {
+      document.title = 'Form templates | Cleartify'
+      $('#app').innerHTML =
+        `<div class="st-site"><header><div class="wrap st-nav">${logo}${a('signin', 'Sign in', 'btn light')}</div></header><main class="content">${starterGallery()}</main></div>`
+      return
+    }
     if (!me) return signin()
     if (emailLogin) return go('dashboard')
     document.title = page === 'dashboard' ? 'Dashboard | Cleartify' : 'Cleartify Forms'
     $('#app').innerHTML = shell()
-    if (page === 'edit' || page === 'responses') {
+    if (page === 'edit' || page === 'billing') {
+      const plan = await api('/api/billing').catch((err) => {
+        if (page === 'billing' || !me) throw err
+        return { pro: false }
+      })
+      if (serial !== version) return
+      currentPlan = plan
+    }
+    if (page === 'edit' || page === 'responses' || page === 'templates' || page === 'billing') {
       api('/api/forms')
         .then((r) => {
           if (serial === version) list = r.forms
         })
         .catch(() => {})
+      if (page === 'templates') {
+        $('#content').innerHTML = starterGallery()
+        return
+      }
+      if (page === 'billing') {
+        $('#content').innerHTML = billingView(currentPlan)
+        return
+      }
       return page === 'edit' ? renderEditor(id) : renderResponses(id)
     }
     const [forms, activity] = await Promise.all([
@@ -347,7 +421,7 @@ async function render() {
         ? heading(
             'Forms',
             'Build, publish, and manage your forms.',
-            primary('go:edit/new', 'New form'),
+            primary('go:templates', 'New form'),
           ) + (list.length ? formRows(list) : emptyState())
         : dashboard()
   } catch (err) {

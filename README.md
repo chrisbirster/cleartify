@@ -4,7 +4,7 @@ The first live module is Forms. Owners create and edit drafts, preview desktop a
 
 ## Run locally
 
-Use Node 24 and npm.
+Use Node 24.15 or newer in the Node 24 line and npm.
 
 ```sh
 npm ci
@@ -21,12 +21,40 @@ Open http://127.0.0.1:8787/ or /demo. The local email binding does not deliver p
 - The `DB` binding uses the dedicated `cleartify-forms` D1 database. Apply `npm run db:remote` once for an empty environment. The initial schema uses additive `IF NOT EXISTS` statements. Keep later migrations separate.
 - The production custom domain is `cleartify.com`, managed in Workers & Pages. The Worker redirects HTTP links to `https://cleartify.com`, keeping the path and query string. Account operations and submissions require the canonical origin. Only the root domain is connected.
 - Verify the sending domain in Cloudflare Email Service and enable sending to the intended recipients. The `EMAIL` binding sends only from `login@cleartify.com`. Keep credentials in Cloudflare. Production links must never be pasted into issues, logs, or chat.
-- `GET /api/health` checks the database schema. It does not confirm delivery. Test sign-in with an approved mailbox, confirm the link and check that a second use fails. Publish a disposable form, submit in a separate browser profile, then unpublish and verify the response remains private.
+- `GET /api/health` checks for the ten required tables. It does not confirm delivery. Test sign-in with an approved mailbox, confirm the link and check that a second use fails. Publish a disposable form, submit in a separate browser profile, then unpublish and verify the response remains private.
 
 ## Data and limits
 
 Sign-in links expire after 15 minutes. Opening the link alone has no side effects. A confirmation POST consumes the link, invalidates outstanding links to that address, and sets a seven-day secure session cookie. D1 stores token digests. An hourly trigger clears expired rows. Sign-out revokes the session immediately.
 
-The first release has one owner per account. Each form supports up to 20 questions. Public forms accept short or long text, email, phone, and dropdown answers. Treat public links as shareable. Forms and answers persist in D1 until removed by the operator. Avoid sensitive data. Billing, team invitations and external CRM writes are outside this release.
+The first release has one owner per account. Free forms allow 20 questions. Active Pro accounts can create up to 50 questions per form. A downgrade keeps existing questions and submissions available. Public forms accept short or long text, email, phone, and dropdown answers. Treat public links as shareable. Forms and answers persist in D1 until removed by the operator. Avoid sensitive data. Team invitations and external CRM writes are outside this release.
 
 DM Sans is distributed under the [SIL Open Font License](public/OFL.txt).
+
+## Using Forms
+
+Visit [Templates](https://cleartify.com/#templates) to preview nine examples without signing in. Try Event RSVP, then choose Yes twice to reveal the guest name. Use a template or start from scratch. Drag a new field into the list or preview, move it with the grip or arrow buttons, then save. A question can depend on one specific answer to a preceding dropdown. Conditional dropdowns can have dependent questions of their own.
+
+Choose **Email me about new submissions** to notify the signed-in owner. Public submissions are stored before an alert is attempted. Email contains a private workspace link without answers. The Worker batches bursts by form, limits alerts separately from sign-in messages and retries pending alerts every five minutes. Delivery is best effort. Check the submissions page for the authoritative record. No message goes to the respondent.
+
+After publication, **Embed** provides a standalone HTML iframe or a WordPress shortcode. The [plugin](https://cleartify.com/cleartify-forms.zip) runs without a WordPress API key. See [installation instructions](wordpress/cleartify-forms/readme.txt). Rebuild the distributed ZIP from the repository root after editing the plugin.
+
+```sh
+(cd wordpress && zip -X ../public/cleartify-forms.zip cleartify-forms/{cleartify-forms.php,resize.js,readme.txt})
+```
+
+**Submissions → Export CSV** fetches all pages for the current form into browser memory. The file contains UTC timestamps and preserves earlier question labels. Spreadsheet formula prefixes are escaped. Handle the file as private customer data.
+
+## Database updates
+
+For an existing Forms v1 database, apply `migrations/alerts.sql` and `migrations/billing.sql` to the correct D1 instance before deploying. These additive definitions are included in `schema.sql` for fresh installations. Backing out the new Worker does not require dropping any tables.
+
+## Stripe subscriptions
+
+The default deployment has no payment credentials and no public checkout. Free Forms and account sign-in work without Stripe. The billing screen is at [Plans & billing](https://cleartify.com/#billing). Checkout creates a recurring subscription using a single fixed monthly USD price. The Pro allowance follows the matching active or trialing subscription period. Redirects from Checkout never grant access.
+
+1. Create a monthly, licensed, fixed-price USD product price and set up the hosted customer portal for payment methods, invoice access and cancellation. Keep the catalog restricted to the intended price. Use separate Stripe environments for testing and production.
+2. Store `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` as Worker secrets. Use a dedicated restricted key with access to customers, read-only prices and subscriptions, Checkout sessions and billing portal sessions. Keep all secrets out of Git and browser code.
+3. Configure `STRIPE_PRICE_ID`, `STRIPE_MONTHLY_CENTS` and `STRIPE_MODE` in the deployment environment. These values must persist through Wrangler deployments. The example amount is 4900 cents. The API checks price, interval, currency, quantity and mode. Test checkout is available only on localhost or loopback with test credentials, e.g. in an ignored `.dev.vars`. Forward test events to `http://127.0.0.1:8787/api/billing/webhook` and use the forwarding secret locally.
+4. For approved live sales, configure the event destination `https://cleartify.com/api/billing/webhook` with Stripe event snapshots matching the installed SDK. Subscribe to `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, `customer.subscription.resumed`, `checkout.session.completed`, `invoice.paid` and `invoice.payment_failed`. Use the live endpoint secret and explicitly set the mode to `live` only when ready to sell.
+5. Verify checkout, portal access, cancellation and entitlement expiry in a sandbox. After checkout the user can refresh Billing to see the reconciled state. The automated test suite uses the real SDK with simulated provider responses.
