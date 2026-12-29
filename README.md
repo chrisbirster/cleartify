@@ -17,9 +17,9 @@ Open http://127.0.0.1:8787/ or /demo. The local email binding does not deliver p
 
 ## Cloudflare
 
-- Deploy the root of `main` as the `cleartify` Worker. Use `npm test` for the build and `npm run deploy` for deployment. The Worker serves `public/` and the same-origin API.
+- Cloudflare Workers Builds deploys the root of `main` to the `cleartify` Worker after `npm test` passes. The deploy command is `npx wrangler deploy`. The Worker serves `public/` and the same-origin API.
 - The `DB` binding uses the dedicated `cleartify-forms` D1 database. Apply `npm run db:remote` once for an empty environment. The initial schema uses additive `IF NOT EXISTS` statements. Keep later migrations separate.
-- Bind `cleartify.com` and `www.cleartify.com` as custom domains through Workers & Pages. The Worker redirects HTTP and www links to `https://cleartify.com`, keeping the path and query string. Account operations and submissions require the canonical origin.
+- The production custom domain is `cleartify.com`, managed in Workers & Pages. The Worker redirects HTTP links to `https://cleartify.com`, keeping the path and query string. Account operations and submissions require the canonical origin. Only the root domain is connected.
 - Verify the sending domain in Cloudflare Email Service and enable sending to the intended recipients. The `EMAIL` binding sends only from `login@cleartify.com`. Keep credentials in Cloudflare. Production links must never be pasted into issues, logs, or chat.
 - `GET /api/health` checks the database schema. It does not confirm delivery. Test sign-in with an approved mailbox, confirm the link and check that a second use fails. Publish a disposable form, submit in a separate browser profile, then unpublish and verify the response remains private.
 
