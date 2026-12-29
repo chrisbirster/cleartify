@@ -15,9 +15,24 @@ npx wrangler secret put WORKOS_CLIENT_ID
 npx wrangler secret put WORKOS_API_KEY
 ```
 
-## Pilot the connection
+## Run the WorkOS sandbox
 
-Start with the [WorkOS test identity provider](https://workos.com/docs/sso/test-sso) and local D1. Use the same WorkOS environment for lookup and sign-in. With its API key available in the operator process, substitute the actual domain, organization and connection IDs below. The script reads WorkOS and prints SQL. It checks the exact verified domain, organization, connection type and active status. It cannot modify the provider or the database. Review the generated statement and confirm the destination before applying it. Keep customer-specific files outside the repository.
+Use the [WorkOS test identity provider](https://workos.com/docs/sso/test-sso) with the staging redirect URI above. Copy the staging values from the same project into the ignored `.dev.vars` file in the repository root. Replace each placeholder locally.
+
+```dotenv
+WORKOS_API_KEY=sk_test_REPLACE
+WORKOS_CLIENT_ID=client_REPLACE
+WORKOS_TEST_ORGANIZATION=org_REPLACE
+WORKOS_TEST_CONNECTION=conn_REPLACE
+```
+
+Run `npm run dev:sso`. The command checks the test organization, connection and verified domain with WorkOS and initializes a separate local D1 database under `.wrangler/sso-test`. Open [the local sign-in page](http://127.0.0.1:8787/signin), enter `pilot@example.com`, select **Continue with SSO** and use the same email at the test provider. Confirm you can access Forms, sign out and sign back in. Only one sign-in attempt can be in progress in a browser at a time.
+
+The seeded `TestIdp` connection is accepted only for the specified test organization and connection, a staging key, `example.com` and the exact loopback origin. The production enrollment tool rejects it. Keep sandbox credentials, test IDs and test domains out of the deployed Worker and production database.
+
+## Pilot a customer connection
+
+Use the same WorkOS environment for lookup and sign-in. With its API key available in the operator process, substitute the actual domain, organization and connection IDs below. The script reads WorkOS and prints SQL. It checks the exact verified domain, organization, connection type and active status. It cannot modify the provider or the database. Review the generated statement and confirm the destination before applying it. Keep customer-specific files outside the repository.
 
 ```sh
 npm run db:local

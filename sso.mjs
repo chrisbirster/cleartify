@@ -1,3 +1,4 @@
+import { isLocalTest } from './sso-policy.mjs'
 import { ConnectionType, WorkOS } from '@workos-inc/node/worker'
 import {
   COOKIE,
@@ -101,6 +102,12 @@ function redirect(path, session) {
 
 const failure = (reason) => redirect('/signin?sso=' + reason)
 
+function allowedProvider(type, flow, env) {
+  if (type === 'TestIdp')
+    return isLocalTest(env, flow.email.split('@')[1], flow.organization_id, flow.connection_id)
+  return Object.values(ConnectionType).includes(type) && /(SAML|OIDC)$/i.test(type)
+}
+
 export async function finishSso(request, env) {
   try {
     const params = new URL(request.url).searchParams
@@ -117,7 +124,11 @@ export async function finishSso(request, env) {
       .first()
     if (!flow) return failure('expired')
     if (params.has('error'))
-      return failure(params.get('error') === 'access_denied' ? 'cancelled' : 'failed')
+      return failure(
+        ['access_denied', 'signin_consent_denied'].includes(params.get('error'))
+          ? 'cancelled'
+          : 'failed',
+      )
     const code = params.get('code')
     if (params.getAll('code').length !== 1 || !code || code.length > 2048) return failure('failed')
     const old = sessionToken(request)
@@ -137,8 +148,7 @@ export async function finishSso(request, env) {
       profile.id.length > 256 ||
       profile.organizationId !== flow.organization_id ||
       profile.connectionId !== flow.connection_id ||
-      !Object.values(ConnectionType).includes(profile.connectionType) ||
-      !/(SAML|OIDC)$/i.test(profile.connectionType) ||
+      !allowedProvider(profile.connectionType, flow, env) ||
       normalizeEmail(profile.email) !== flow.email
     )
       return failure('mismatch')

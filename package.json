@@ -5,6 +5,7 @@
   "scripts": {
     "test": "node --test *.test.mjs",
     "dev": "wrangler dev --local --ip 127.0.0.1 --port 8787 --var ORIGIN:http://127.0.0.1:8787",
+    "dev:sso": "node scripts/dev-sso.mjs",
     "db:local": "wrangler d1 execute cleartify-forms --local --file=schema.sql",
     "db:remote": "wrangler d1 execute cleartify-forms --remote --file=schema.sql",
     "deploy": "wrangler deploy"

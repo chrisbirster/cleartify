@@ -99,9 +99,9 @@ function setup(t) {
     return Response.json({ access_token: 'private_token', profile: provider.profile })
   })
 
-  function call(path, body, cookies = '', origin = ORIGIN) {
+  function call(path, body, cookies = '', origin = env.ORIGIN) {
     return worker.fetch(
-      new Request(ORIGIN + '/api/' + path, {
+      new Request(env.ORIGIN + '/api/' + path, {
         method: body === undefined ? 'GET' : 'POST',
         headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: cookies },
         body: JSON.stringify(body),
@@ -401,4 +401,45 @@ test('running the SSO migration twice leaves the base schema and prior sessions 
   sql.exec(migration)
   sql.exec(migration)
   assert.equal((await me(session)).email, EMAIL)
+})
+
+test('the WorkOS TestIdp is confined to loopback, test credentials and the pinned example.com fixture', async (t) => {
+  const { env, provider, sql, start, me } = setup(t)
+  const email = 'pilot@example.com'
+  provider.profile = { ...PROFILE, connection_type: 'TestIdp', email }
+  sql.exec("UPDATE sso_domains SET domain='example.com'")
+  const config = {
+    ORIGIN: 'http://127.0.0.1:8787',
+    WORKOS_API_KEY: 'sk_test_mock',
+    WORKOS_TEST_ORGANIZATION: PROFILE.organization_id,
+    WORKOS_TEST_CONNECTION: PROFILE.connection_id,
+  }
+  for (const patch of [
+    { ORIGIN },
+    { WORKOS_API_KEY: 'sk_live_mock' },
+    { WORKOS_TEST_ORGANIZATION: 'org_other' },
+    { WORKOS_TEST_CONNECTION: 'conn_other' },
+  ]) {
+    Object.assign(env, config, patch)
+    await redirected(await (await start({ email })).callback(), '/signin?sso=mismatch')
+  }
+  Object.assign(env, config)
+  sql.exec("UPDATE sso_domains SET domain='company.example'")
+  provider.profile.email = EMAIL
+  await redirected(await (await start()).callback(), '/signin?sso=mismatch')
+  sql.exec("UPDATE sso_domains SET domain='example.com'")
+  provider.profile.email = email
+  const flow = await start({ email })
+  assert.equal(flow.params.get('redirect_uri'), config.ORIGIN + '/api/auth/sso/callback')
+  const response = await flow.callback()
+  await redirected(response, '/#forms')
+  assert.equal((await me(cookie(response))).sso.authenticated, true)
+})
+
+test('WorkOS consent cancellation consumes state without contacting the token service', async (t) => {
+  const { start, provider } = setup(t)
+  const { callback } = await start()
+  await redirected(await callback({ error: 'signin_consent_denied' }), '/signin?sso=cancelled')
+  await redirected(await callback(), '/signin?sso=expired')
+  assert.equal(provider.calls.length, 0)
 })

@@ -119,3 +119,28 @@ test('enforcement checks the exact enrolled tenant and all matching accounts ato
   assert.equal(db.prepare('SELECT required FROM sso_domains').get().required, 1)
   assert.equal(enforce.run().changes, 0)
 })
+
+test('only the dedicated local setup can seed the active WorkOS test connection', async (t) => {
+  const { testFixture } = await import('./scripts/dev-sso.mjs')
+  const db = setup(t)
+  const config = {
+    ORIGIN: 'http://127.0.0.1:8787',
+    WORKOS_API_KEY: 'sk_test_demo',
+    WORKOS_CLIENT_ID: 'client_1',
+    WORKOS_TEST_ORGANIZATION: 'org_1',
+    WORKOS_TEST_CONNECTION: 'conn_1',
+  }
+  const sdk = mockWorkOS({ type: 'TestIdp' })
+  await assert.rejects(enrollmentSql(sdk, args), /active/)
+  await assert.rejects(testFixture({ ...config, ORIGIN: 'https://cleartify.com' }, sdk))
+  await assert.rejects(testFixture({ ...config, WORKOS_TEST_ORGANIZATION: "org_1'" }, sdk))
+  await assert.rejects(testFixture(config, mockWorkOS({ type: 'TestIdp', state: 'draft' })))
+  await assert.rejects(testFixture(config, mockWorkOS({ type: 'TestIdp' }, { domains: [] })))
+  const sql = await testFixture(config, sdk)
+  db.exec(sql)
+  db.exec(sql)
+  assert.equal(
+    db.prepare('SELECT count(*) n FROM sso_domains WHERE domain=? AND required=0').get('example.com').n,
+    1,
+  )
+})
